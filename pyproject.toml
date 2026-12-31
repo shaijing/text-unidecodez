@@ -1,0 +1,34 @@
+[project]
+name = "text-unidecodez"
+version = "0.1.0"
+description = "Unicode to ASCII transliteration in Zig for CPython"
+readme = "README.md"
+authors = [
+    { name = "shaijing", email = "lingyu@science4ai.com" }
+]
+requires-python = ">=3.13"
+license-files = ["src/text-unidecode/LICENSE.txt"]
+dependencies = []
+
+[project.scripts]
+text-unidecodez = "text_unidecodez:main"
+
+[dependency-groups]
+dev = ["text-unidecode==1.3"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["text_unidecodez"]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "MANIFEST.in" },
+    { file = "build.zig*" },
+    { file = "src/**/*" },
+]

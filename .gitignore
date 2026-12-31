@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+*.so
+*.pyd
+
+# Virtual environments
+.venv
+
+# Zig
+/.zig-cache
+/zig-out/
+
+# Clice
+/.clice
