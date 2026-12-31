@@ -39,15 +39,23 @@ pub fn typeError(message: [:0]const u8) Object {
 pub fn singleArgMethod(
     comptime name: [:0]const u8,
     comptime param: [:0]const u8,
+    comptime optional: [:0]const u8,
     comptime callback: fn (Object) Object,
     comptime doc: [:0]const u8,
 ) py.PyMethodDef {
     const Wrapper = struct {
-        fn call(_: Object, args: [*c]const Object, nargs: Count, names: Object) callconv(.c) Object {
+        fn call(module: Object, args: [*c]const Object, nargs: Count, names: Object) callconv(.c) Object {
             const nkeys = if (names == null) 0 else py.PyTuple_Size(names);
             if (nargs == 1 and nkeys == 0) return callback(args[0]);
             if (nargs == 0 and nkeys == 1 and py.PyUnicode_EqualToUTF8(py.PyTuple_GetItem(names, 0), param) == 1)
                 return callback(args[0]);
+            // Only the extended keyword interface needs a Python adapter.
+            if (nkeys != 0) {
+                const adapter = py.PyObject_GetAttrString(module, "_configured_" ++ name);
+                if (adapter == null) return null;
+                defer decref(adapter);
+                return py.PyObject_Vectorcall(adapter, args, @intCast(nargs), names);
+            }
             return typeError(name ++ "() requires exactly one argument: " ++ param);
         }
     };
@@ -56,7 +64,7 @@ pub fn singleArgMethod(
         .ml_name = name,
         .ml_meth = @ptrCast(method),
         .ml_flags = py.METH_FASTCALL | py.METH_KEYWORDS,
-        .ml_doc = name ++ "($module, /, " ++ param ++ ")\n--\n\n" ++ doc,
+        .ml_doc = name ++ "($module, /, " ++ param ++ optional ++ ")\n--\n\n" ++ doc,
     };
 }
 
@@ -70,6 +78,12 @@ pub fn isString(obj: Object) bool {
     const cls = objectType(obj);
     defer if (free_threaded) decref(@ptrCast(cls));
     return cls == &py.PyUnicode_Type or py.PyType_IsSubtype(cls, &py.PyUnicode_Type) != 0;
+}
+
+pub fn isBytesLike(obj: Object) bool {
+    const cls = objectType(obj);
+    defer if (free_threaded) decref(@ptrCast(cls));
+    return py.PyType_IsSubtype(cls, &py.PyBytes_Type) != 0 or py.PyType_IsSubtype(cls, &py.PyByteArray_Type) != 0;
 }
 
 /// Borrows the input for its lifetime. Exact lists and tuples have a known
@@ -256,9 +270,171 @@ pub const AsciiString = struct {
         return .{ .object = obj, .bytes = data[0..length] };
     }
 
+    pub fn discard(self: AsciiString) void {
+        if (direct_unicode) decref(self.object) else py.PyMem_Free(self.bytes.ptr);
+    }
+
     pub fn finish(self: AsciiString) Object {
         if (direct_unicode) return self.object;
         defer py.PyMem_Free(self.bytes.ptr);
         return py.PyUnicode_DecodeASCII(self.bytes.ptr, @intCast(self.bytes.len), null);
     }
 };
+
+/// Register an internal positional-only function with checked arity.
+pub fn positional(comptime name: [:0]const u8, comptime arity: usize, comptime callback: fn ([]const Object) Object) py.PyMethodDef {
+    const Wrapper = struct {
+        fn call(_: Object, args: [*c]const Object, nargs: Count) callconv(.c) Object {
+            if (nargs != arity) return typeError("wrong argument count for " ++ name);
+            return callback(args[0..arity]);
+        }
+    };
+    const method: py.PyCFunctionFast = Wrapper.call;
+    return .{ .ml_name = name, .ml_meth = @ptrCast(method), .ml_flags = py.METH_FASTCALL };
+}
+
+pub fn valueError(message: [:0]const u8) Object {
+    py.PyErr_SetString(py.PyExc_ValueError, message);
+    return null;
+}
+
+pub fn bufferError(message: [:0]const u8) Object {
+    py.PyErr_SetString(py.PyExc_BufferError, message);
+    return null;
+}
+
+pub fn encodingError(encoding: [:0]const u8, text: Object, index: usize, reason: [:0]const u8) Object {
+    const start: Count = @intCast(index);
+    const exc = py.PyObject_CallFunction(py.PyExc_UnicodeEncodeError, "sOnns", encoding.ptr, text, start, start + 1, reason.ptr);
+    if (exc != null) {
+        py.PyErr_SetObject(py.PyExc_UnicodeEncodeError, exc);
+        decref(exc);
+    }
+    return null;
+}
+
+pub const noMemory = py.PyErr_NoMemory;
+pub const integer = py.PyLong_FromSize_t;
+
+pub fn enumValue(comptime T: type, obj: Object) ?T {
+    const n = py.PyLong_AsLong(obj);
+    if (n == -1 and errorOccurred()) return null;
+    if (std.enums.fromInt(T, n)) |tag| return tag;
+    _ = valueError("invalid option");
+    return null;
+}
+
+pub fn asciiView(text: Object) ?[]const u8 {
+    var size: Count = undefined;
+    const data = py.PyUnicode_AsUTF8AndSize(text, &size);
+    if (data == null) return null;
+    return data[0..@intCast(size)];
+}
+
+pub const Encoded = struct {
+    object: Object,
+    bytes: []const u8,
+    chars: usize,
+
+    pub fn init(text: Object) ?Encoded {
+        if (!isString(text)) {
+            _ = typeError("expected a str");
+            return null;
+        }
+        const obj = py.PyUnicode_AsEncodedString(text, "utf-8", "surrogatepass");
+        if (obj == null) return null;
+        return .{ .object = obj, .bytes = py.PyBytes_AsString(obj)[0..@intCast(py.PyBytes_Size(obj))], .chars = @intCast(py.PyUnicode_GetLength(text)) };
+    }
+
+    pub fn deinit(self: Encoded) void {
+        decref(self.object);
+    }
+};
+
+pub const Bytes = struct {
+    object: Object,
+    bytes: []u8,
+
+    pub fn create(size: usize) ?Bytes {
+        if (size > std.math.maxInt(Count)) {
+            _ = noMemory();
+            return null;
+        }
+        const obj = py.PyBytes_FromStringAndSize(null, @intCast(size));
+        if (obj == null) return null;
+        return .{ .object = obj, .bytes = py.PyBytes_AsString(obj)[0..size] };
+    }
+};
+
+pub fn decode(bytes: []const u8) Object {
+    return py.PyUnicode_DecodeUTF8(bytes.ptr, @intCast(bytes.len), "surrogatepass");
+}
+
+pub const Buffer = struct {
+    view: py.Py_buffer,
+
+    pub fn acquire(obj: Object) ?Buffer {
+        var buffer: Buffer = undefined;
+        if (py.PyObject_GetBuffer(obj, &buffer.view, py.PyBUF_WRITABLE) < 0) return null;
+        return buffer;
+    }
+
+    pub fn bytes(self: *Buffer) []u8 {
+        if (self.view.len == 0) return &.{};
+        return @as([*]u8, @ptrCast(self.view.buf.?))[0..@intCast(self.view.len)];
+    }
+
+    pub fn release(self: *Buffer) void {
+        py.PyBuffer_Release(&self.view);
+    }
+};
+
+pub fn isNone(obj: Object) bool {
+    return obj == py.Py_GetConstantBorrowed(py.Py_CONSTANT_NONE);
+}
+
+pub fn pair(obj: Object) ?[2]Object {
+    const cls = objectType(obj);
+    defer if (free_threaded) decref(@ptrCast(cls));
+    if (cls != &py.PyTuple_Type or py.PyTuple_Size(obj) != 2) {
+        _ = typeError("expected a two-item tuple");
+        return null;
+    }
+    return .{ py.PyTuple_GetItem(obj, 0), py.PyTuple_GetItem(obj, 1) };
+}
+
+/// Store a native resource in a Python-owned capsule. The resource's
+/// destroy method must not call Python or raise an exception.
+pub fn Capsule(comptime T: type, comptime name: [:0]const u8) type {
+    return struct {
+        pub fn create(ptr: *T) Object {
+            return py.PyCapsule_New(ptr, name, release);
+        }
+        pub fn get(obj: Object) ?*T {
+            return @ptrCast(@alignCast(py.PyCapsule_GetPointer(obj, name) orelse return null));
+        }
+        fn release(obj: Object) callconv(.c) void {
+            if (get(obj)) |ptr| ptr.destroy();
+        }
+    };
+}
+
+/// A detached section may only access pinned, immutable input or private output.
+pub const detach = py.PyEval_SaveThread;
+pub const attach = py.PyEval_RestoreThread;
+
+pub fn countPair(start: usize, end: usize) Object {
+    return py.Py_BuildValue("(nn)", @as(Count, @intCast(start)), @as(Count, @intCast(end)));
+}
+
+/// Take ownership of both arguments.
+pub fn tupleOwned(first: Object, second: Object) Object {
+    return py.Py_BuildValue("(NN)", first, second);
+}
+
+pub fn nonnegativeCount(obj: Object) ?usize {
+    const n = py.PyLong_AsSsize_t(obj);
+    if (n >= 0) return @intCast(n);
+    if (!errorOccurred()) _ = valueError("expected a non-negative integer");
+    return null;
+}

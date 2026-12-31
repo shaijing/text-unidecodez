@@ -32,8 +32,8 @@ def main():
         ("Single character", ["é"] * 10000),
     ]:
         assert unidecode_batch(texts) == [unidecode(s) for s in texts]
-        measure(f"{name} / loop", lambda: [unidecode(s) for s in texts], 200)
-        measure(f"{name} / batch", lambda: unidecode_batch(texts), 200)
+        measure(f"{name} / loop", lambda texts=texts: [unidecode(s) for s in texts], 200)
+        measure(f"{name} / batch", lambda texts=texts: unidecode_batch(texts), 200)
 
 
 if __name__ == "__main__":

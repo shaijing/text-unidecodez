@@ -1,6 +1,6 @@
 [project]
 name = "text-unidecodez"
-version = "0.1.0"
+version = "1.0.0"
 description = "Unicode to ASCII transliteration in Zig for CPython"
 readme = "README.md"
 authors = [
@@ -9,6 +9,12 @@ authors = [
 requires-python = ">=3.13"
 license-files = ["src/text-unidecode/LICENSE.txt"]
 dependencies = []
+classifiers = [
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 
 [project.scripts]
 text-unidecodez = "text_unidecodez:main"

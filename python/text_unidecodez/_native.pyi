@@ -1,4 +1,2 @@
-from collections.abc import Iterable
-
-def unidecode(txt: str) -> str: ...
-def unidecode_batch(texts: Iterable[str]) -> list[str]: ...
+from . import unidecode as unidecode
+from . import unidecode_batch as unidecode_batch
