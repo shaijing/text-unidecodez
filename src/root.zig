@@ -1,5 +1,6 @@
 //! Transliteration using the text-unidecode 1.3 mapping.
 const std = @import("std");
+const emoji = @import("emoji.zig");
 
 // Each BMP entry has a little-endian 16-bit pool offset and a four-bit
 // length. scripts/generate_table.py deduplicates repeated replacements.
@@ -55,7 +56,8 @@ pub fn unidecode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
 }
 
 const Policy = enum { compat, ignore, replace, preserve, strict };
-const Output = enum { text, length, bytes, into, offsets };
+const Output = enum { text, length, bytes, into, offsets, emoji_lookup };
+const EmojiMode = enum { off, shortcode, only };
 const Piece = struct {
     bytes: []const u8,
     chars: usize,
@@ -113,6 +115,7 @@ const Dictionary = struct {
 };
 
 const Options = struct {
+    emoji_mode: EmojiMode = .off,
     spans: ?[][2]usize = null,
     dictionary: ?*const Dictionary = null,
     policy: Policy,
@@ -124,7 +127,13 @@ const Size = struct {
     invalid: ?usize = null,
 };
 
+fn literal(cp: u32, scratch: *[4]u8) Piece {
+    const n = std.unicode.wtf8Encode(@intCast(cp), scratch) catch unreachable;
+    return .{ .bytes = scratch[0..n], .chars = 1 };
+}
+
 fn resolve(cp: u32, options: Options, scratch: *[4]u8) ?Piece {
+    if (options.emoji_mode == .only) return literal(cp, scratch);
     const part = replacement(cp);
     if (options.policy == .compat or (cp <= 0xffff and
         !std.mem.eql(u8, part, "[?]") and !std.mem.eql(u8, part, "[?] ")))
@@ -134,11 +143,21 @@ fn resolve(cp: u32, options: Options, scratch: *[4]u8) ?Piece {
         .strict => null,
         .ignore => .ascii(""),
         .replace => options.substitute,
-        .preserve => blk: {
-            const n = std.unicode.wtf8Encode(@intCast(cp), scratch) catch unreachable;
-            break :blk .{ .bytes = scratch[0..n], .chars = 1 };
-        },
+        .preserve => literal(cp, scratch),
     };
+}
+
+// Resolve complete sequences before applying the per-code-point error policy.
+// An explicit mapping wins ties with the built-in emoji trie.
+fn longestMatch(units: anytype, options: Options) ?Dictionary.Match {
+    const custom = if (options.dictionary) |dict| dict.longest(units) else null;
+    if (options.emoji_mode != .off) {
+        if (emoji.longest(units)) |match| {
+            if (custom == null or match.consumed > custom.?.consumed)
+                return .{ .part = .ascii(match.bytes), .consumed = match.consumed };
+        }
+    }
+    return custom;
 }
 
 fn compatSize(units: anytype, first: usize) usize {
@@ -163,7 +182,7 @@ fn compatWrite(units: anytype, first: usize, out: []u8) void {
 
 // Sizing and writing use the same rules. No Python calls or mutable globals.
 fn walk(units: anytype, options: Options, output: ?[]u8) Size {
-    if (options.policy == .compat and options.dictionary == null and options.spans == null) {
+    if (options.policy == .compat and options.dictionary == null and options.spans == null and options.emoji_mode == .off) {
         const first = asciiPrefix(units);
         if (output) |out| {
             compatWrite(units, first, out);
@@ -176,7 +195,7 @@ fn walk(units: anytype, options: Options, output: ?[]u8) Size {
     var scratch: [4]u8 = undefined;
     var index: usize = 0;
     while (index < units.len) {
-        const match = if (options.dictionary) |dict| dict.longest(units[index..]) else null;
+        const match = longestMatch(units[index..], options);
         const piece = if (match) |m| m.part else resolve(units[index], options, &scratch) orelse return .{ .invalid = index };
         const start = index;
         index += if (match) |m| m.consumed else 1;
@@ -252,12 +271,15 @@ pub fn PythonApi(comptime pyz: type) type {
             defer sub.deinit();
             const options: Options = .{
                 .policy = policy,
+                .emoji_mode = pyz.enumValue(EmojiMode, args[6]) orelse return null,
                 .substitute = .{ .bytes = sub.bytes, .chars = sub.chars },
                 .dictionary = if (pyz.isNone(args[5])) null else Capsule.get(args[5]) orelse return null,
             };
             const mode = pyz.enumValue(Output, args[3]) orelse return null;
             const view = pyz.Unicode.init(text) orelse return null;
             defer view.deinit();
+            if (view == .ascii and mode == .text and options.dictionary == null)
+                return pyz.stringFromObject(text);
             return switch (view) {
                 .ascii => render(text, pyz.asciiView(text) orelse return null, options, mode, args[4]),
                 inline else => |units| render(text, units, options, mode, args[4]),
@@ -305,6 +327,12 @@ pub fn PythonApi(comptime pyz: type) type {
         }
 
         fn render(text: pyz.Object, units: anytype, options: Options, mode: Output, buffer: pyz.Object) pyz.Object {
+            if (mode == .emoji_lookup) {
+                const match = emoji.longest(units);
+                if (match == null or match.?.consumed != units.len)
+                    return pyz.valueError("lookup requires one character or one emoji sequence");
+                return render(text, units, options, .text, null);
+            }
             if (mode == .offsets) return withOffsets(text, units, options);
             const size = run(units, options, null);
             if (size.invalid) |i| return pyz.encodingError("text-unidecodez", text, i, "no transliteration");
@@ -324,7 +352,7 @@ pub fn PythonApi(comptime pyz: type) type {
                     return result.finish();
                 },
                 .bytes => {},
-                .offsets => unreachable,
+                .offsets, .emoji_lookup => unreachable,
             }
             const result = pyz.Bytes.create(size.bytes) orelse return null;
             _ = run(units, options, result.bytes);
@@ -420,6 +448,7 @@ pub fn PythonApi(comptime pyz: type) type {
             defer sub.deinit();
             const options: Options = .{
                 .policy = pyz.enumValue(Policy, args[1]) orelse return null,
+                .emoji_mode = pyz.enumValue(EmojiMode, args[5]) orelse return null,
                 .substitute = .{ .bytes = sub.bytes, .chars = sub.chars },
                 .dictionary = if (pyz.isNone(args[3])) null else Capsule.get(args[3]) orelse return null,
             };
@@ -505,6 +534,10 @@ pub fn PythonApi(comptime pyz: type) type {
             return result.finish();
         }
     };
+}
+
+test {
+    _ = emoji;
 }
 
 test "ASCII prefix across vector boundaries and unaligned slices" {

@@ -11,6 +11,24 @@ assert unidecode_batch(["北京", "café", "😀"]) == ["Bei Jing ", "cafe", ""]
 assert lookup(0x5317) == lookup("北") == "Bei "
 ```
 
+## Emoji shortcodes
+
+Use `demojize` to replace emoji while preserving the rest of the text. Pass `emoji=True` to transliterate the surrounding text as well. Both use a built-in index and work offline without a user-supplied mapping.
+
+```python
+from text_unidecodez import demojize, lookup, unidecode, unidecode_batch
+
+assert demojize("北京😀") == "北京:grinning_face:"
+assert unidecode("北京😀", emoji=True) == "Bei Jing :grinning_face:"
+assert lookup("👩🏽‍💻", emoji=True) == ":woman_technologist_medium_skin_tone:"
+assert unidecode_batch(["🇨🇳", "❤️"], emoji=True) == [":flag_china:", ":red_heart:"]
+assert unidecode("北京😀") == "Bei Jing "
+```
+
+The shortcodes are generated from English names in the [Unicode Emoji 18.0 data](https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt). The library lowercases the names, simplifies accents, and joins words with underscores. Shortcodes can differ from aliases used by chat apps. Both qualified and unqualified forms are recognized, including bare symbols such as ©. An explicit text presentation selector (U+FE0E) suppresses emoji matching.
+
+The `emoji` option also works with `Transliterator`, streams, buffers, offsets, and slugs. Normalization runs first. The longest matching sequence wins, with custom mappings taking priority on ties. Every code point in a recognized sequence shares its output span. Unrecognized code points follow the selected error policy during transliteration.
+
 ## Choosing a conversion policy
 
 Pass `errors`, `replacement`, and `normalize` as keyword arguments. An unmapped character is a code point above U+FFFF or an entry containing exactly `[?]` with or without a trailing space. An empty mapping still produces an empty string under every policy. U+0000 is preserved.
@@ -115,4 +133,5 @@ To build standard CPython 3.13 wheels on Linux x86-64 for Linux x86-64 and ARM64
 - `src/root.zig` owns transliteration, offsets, the dictionary, slugs, and parallel work. The standalone Zig functions are `replacement(codepoint)` and `unidecode(allocator, text)`. The latter accepts UTF-8 and returns a caller-owned slice.
 - `src/python.zig` supplies generic CPython bindings. On little-endian CPython 3.13 with a four-byte Unicode state, it reads offsets and structure sizes from the target headers. Other 3.13 layouts use a UCS-4 copy. CPython 3.14+ uses exported Unicode accessors.
 - `src/main.zig` registers the native functions. The package in `python/text_unidecodez` supplies the public API, lazy iteration, and normalization through Python's `unicodedata`.
+- `src/emoji.zig` matches sequences in `src/unicode/emoji.bin`. Run `uv run scripts/generate_emoji.py --check` to verify the index and extension against the pinned Unicode data. Pass a local `emoji-test.txt` path for offline verification or omit `--check` to regenerate the index. See the [Unicode license](src/unicode/LICENSE.txt).
 - `src/text-unidecode/table.bin` is a reformatted version of Mikhail Korobov's [text-unidecode 1.3](https://pypi.org/project/text-unidecode/1.3/) data. It stores deduplicated ASCII strings, 16-bit offsets, and four-bit lengths. The mapping values are unchanged. Run `uv run scripts/generate_table.py` to regenerate it from the verified upstream file. See the [upstream license](src/text-unidecode/LICENSE.txt).

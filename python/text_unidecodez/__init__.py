@@ -12,6 +12,7 @@ __version__ = "1.0.0"
 __all__ = [
     "Transliterator",
     "UnidecodeError",
+    "demojize",
     "lookup",
     "slugify",
     "unidecode",
@@ -25,8 +26,9 @@ __all__ = [
 ]
 
 _POLICIES = ("compat", "ignore", "replace", "preserve", "strict")
-_TEXT, _LENGTH, _BYTES, _INTO, _OFFSETS = range(5)
-_Options = namedtuple("_Options", "policy replacement form dictionary")
+_TEXT, _LENGTH, _BYTES, _INTO, _OFFSETS, _EMOJI_LOOKUP = range(6)
+_EMOJI_ONLY = 2
+_Options = namedtuple("_Options", "policy replacement form dictionary emoji")
 
 
 class UnidecodeError(UnicodeEncodeError):
@@ -37,14 +39,16 @@ class UnidecodeError(UnicodeEncodeError):
         return self.start
 
 
-def _options(errors, replacement, normalize):
+def _options(errors, replacement, normalize, emoji):
     if not isinstance(errors, str) or errors not in _POLICIES:
         raise ValueError(f"errors must be one of {_POLICIES}")
     if not isinstance(replacement, str):
         raise TypeError("replacement must be a str")
     if normalize not in (None, "NFC", "NFD", "NFKC", "NFKD"):
         raise ValueError("normalize must be None, NFC, NFD, NFKC or NFKD")
-    return _Options(_POLICIES.index(errors), replacement, normalize, None)
+    if type(emoji) is not bool:
+        raise TypeError("emoji must be bool")
+    return _Options(_POLICIES.index(errors), replacement, normalize, None, emoji)
 
 
 def _owners(text, form):
@@ -81,11 +85,17 @@ def _convert(txt, options, mode=_TEXT, buffer=None):
     original = txt
     if options.form:
         txt = _normalize(options.form, txt)
-    if mode == _TEXT and options.policy == 0 and options.dictionary is None:
+    if mode == _TEXT and options.policy == 0 and options.dictionary is None and not options.emoji:
         return unidecode(txt)
     try:
         result = _native._convert(
-            txt, options.policy, options.replacement, mode, buffer, options.dictionary
+            txt,
+            options.policy,
+            options.replacement,
+            mode,
+            buffer,
+            options.dictionary,
+            options.emoji,
         )
     except UnicodeEncodeError as exc:
         raise UnidecodeError(*exc.args) from None
@@ -95,43 +105,50 @@ def _convert(txt, options, mode=_TEXT, buffer=None):
     return result
 
 
-def _configured_unidecode(txt, *, errors="compat", replacement="?", normalize=None):
-    return _convert(txt, _options(errors, replacement, normalize))
+def _configured_unidecode(txt, *, errors="compat", replacement="?", normalize=None, emoji=False):
+    return _convert(txt, _options(errors, replacement, normalize, emoji))
 
 
-def _character(char):
+def demojize(txt):
+    """Replace Unicode emoji sequences with English shortcodes, preserving all other text."""
+    return _native._convert(txt, 0, "?", _TEXT, None, None, _EMOJI_ONLY)
+
+
+def _lookup(char, options):
     if isinstance(char, int):
         char = chr(char)
     if not isinstance(char, str):
         raise TypeError("expected a character or integer code point")
+    if options.emoji and len(char) > 1:
+        return _convert(char, options, _EMOJI_LOOKUP)
     if len(char) != 1:
         raise ValueError("lookup requires one character")
-    return char
+    return _convert(char, options)
 
 
-def lookup(char, *, errors="compat", replacement="?", normalize=None):
-    """Return the mapping of one character or integer Unicode code point."""
-    return _convert(_character(char), _options(errors, replacement, normalize))
+def lookup(char, *, errors="compat", replacement="?", normalize=None, emoji=False):
+    """Look up a code point or, with emoji=True, one emoji sequence."""
+    return _lookup(char, _options(errors, replacement, normalize, emoji))
 
 
-def unidecode_len(txt, *, errors="compat", replacement="?", normalize=None):
+def unidecode_len(txt, *, errors="compat", replacement="?", normalize=None, emoji=False):
     """Count output characters without building the result."""
-    return _convert(txt, _options(errors, replacement, normalize), _LENGTH)
+    return _convert(txt, _options(errors, replacement, normalize, emoji), _LENGTH)
 
 
-def unidecode_bytes(txt, *, errors="compat", replacement="?", normalize=None):
+def unidecode_bytes(txt, *, errors="compat", replacement="?", normalize=None, emoji=False):
     """Return UTF-8 bytes, retaining isolated surrogates with surrogatepass."""
-    return _convert(txt, _options(errors, replacement, normalize), _BYTES)
+    return _convert(txt, _options(errors, replacement, normalize, emoji), _BYTES)
 
 
-def unidecode_into(txt, buffer, *, errors="compat", replacement="?", normalize=None):
+def unidecode_into(txt, buffer, *, errors="compat", replacement="?", normalize=None, emoji=False):
     """Write into a writable contiguous buffer and return the byte count."""
-    return _convert(txt, _options(errors, replacement, normalize), _INTO, buffer)
+    return _convert(txt, _options(errors, replacement, normalize, emoji), _INTO, buffer)
 
 
-def unidecode_with_offsets(txt, *, errors="compat", replacement="?", normalize=None):
+def unidecode_with_offsets(txt, *, errors="compat", replacement="?", normalize=None, emoji=False):
     """Return the text and a half-open output span per original code point."""
-    return _convert(txt, _options(errors, replacement, normalize), _OFFSETS)
+    return _convert(txt, _options(errors, replacement, normalize, emoji), _OFFSETS)
 
 
 def _check_texts(texts):
@@ -139,11 +156,11 @@ def _check_texts(texts):
         raise TypeError("expected an iterable of strings")
 
 
-def unidecode_iter(texts, *, errors="compat", replacement="?", normalize=None):
+def unidecode_iter(texts, *, errors="compat", replacement="?", normalize=None, emoji=False):
     """Convert lazily, consuming one input per result."""
     _check_texts(texts)
-    options = _options(errors, replacement, normalize)
-    if options.policy == 0 and not normalize:
+    options = _options(errors, replacement, normalize, emoji)
+    if options.policy == 0 and not normalize and not emoji:
         return map(unidecode, texts)
     return (_convert(text, options) for text in texts)
 
@@ -157,7 +174,12 @@ def _batch(texts, options, workers):
     _check_texts(texts)
     _check_workers(workers)
     if workers == 1:
-        if options.policy == 0 and options.dictionary is None and not options.form:
+        if (
+            options.policy == 0
+            and options.dictionary is None
+            and not options.form
+            and not options.emoji
+        ):
             return unidecode_batch(texts)
         return [_convert(text, options) for text in texts]
     if options.form:
@@ -167,7 +189,12 @@ def _batch(texts, options, workers):
         try:
             results.extend(
                 _native._parallel(
-                    chunk, options.policy, options.replacement, options.dictionary, workers
+                    chunk,
+                    options.policy,
+                    options.replacement,
+                    options.dictionary,
+                    workers,
+                    options.emoji,
                 )
             )
         except UnicodeEncodeError as exc:
@@ -175,17 +202,26 @@ def _batch(texts, options, workers):
     return results
 
 
-def _configured_batch(texts, *, errors="compat", replacement="?", normalize=None, workers=1):
-    return _batch(texts, _options(errors, replacement, normalize), workers)
+def _configured_batch(
+    texts, *, errors="compat", replacement="?", normalize=None, workers=1, emoji=False
+):
+    return _batch(texts, _options(errors, replacement, normalize, emoji), workers)
 
 
 def unidecode_batches(
-    texts, batch_size=4096, *, errors="compat", replacement="?", normalize=None, workers=1
+    texts,
+    batch_size=4096,
+    *,
+    errors="compat",
+    replacement="?",
+    normalize=None,
+    workers=1,
+    emoji=False,
 ):
     """Yield lists of at most batch_size results."""
     _check_texts(texts)
     _check_workers(workers)
-    options = _options(errors, replacement, normalize)
+    options = _options(errors, replacement, normalize, emoji)
     return (_batch(chunk, options, workers) for chunk in batched(texts, batch_size))
 
 
@@ -212,10 +248,13 @@ def slugify(
     normalize="NFKC",
     errors="ignore",
     replacement="?",
+    emoji=False,
 ):
     """Transliterate and join runs of ASCII letters and digits."""
     return _slug(
-        _configured_unidecode(txt, errors=errors, replacement=replacement, normalize=normalize),
+        _configured_unidecode(
+            txt, errors=errors, replacement=replacement, normalize=normalize, emoji=emoji
+        ),
         separator,
         lowercase,
         max_length,
@@ -228,11 +267,18 @@ class Transliterator:
     __slots__ = ("_options",)
 
     def __init__(
-        self, mapping=None, dictionary=None, *, errors="compat", replacement="?", normalize=None
+        self,
+        mapping=None,
+        dictionary=None,
+        *,
+        errors="compat",
+        replacement="?",
+        normalize=None,
+        emoji=False,
     ):
         from collections.abc import Mapping
 
-        options = _options(errors, replacement, normalize)
+        options = _options(errors, replacement, normalize, emoji)
         entries = {}
         for source, single in ((mapping, True), (dictionary, False)):
             if source is None:
@@ -254,7 +300,7 @@ class Transliterator:
         return _convert(txt, self._options)
 
     def lookup(self, char):
-        return self(_character(char))
+        return _lookup(char, self._options)
 
     def length(self, txt):
         return _convert(txt, self._options, _LENGTH)

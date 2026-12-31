@@ -10,17 +10,38 @@ class UnidecodeError(UnicodeEncodeError):
     @property
     def index(self) -> int: ...
 
+def demojize(txt: str) -> str: ...
 def unidecode(
-    txt: str, *, errors: _Errors = ..., replacement: str = ..., normalize: _Form = ...
+    txt: str,
+    *,
+    errors: _Errors = ...,
+    replacement: str = ...,
+    normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> str: ...
 def lookup(
-    char: str | int, *, errors: _Errors = ..., replacement: str = ..., normalize: _Form = ...
+    char: str | int,
+    *,
+    errors: _Errors = ...,
+    replacement: str = ...,
+    normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> str: ...
 def unidecode_len(
-    txt: str, *, errors: _Errors = ..., replacement: str = ..., normalize: _Form = ...
+    txt: str,
+    *,
+    errors: _Errors = ...,
+    replacement: str = ...,
+    normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> int: ...
 def unidecode_bytes(
-    txt: str, *, errors: _Errors = ..., replacement: str = ..., normalize: _Form = ...
+    txt: str,
+    *,
+    errors: _Errors = ...,
+    replacement: str = ...,
+    normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> bytes: ...
 def unidecode_into(
     txt: str,
@@ -29,12 +50,23 @@ def unidecode_into(
     errors: _Errors = ...,
     replacement: str = ...,
     normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> int: ...
 def unidecode_with_offsets(
-    txt: str, *, errors: _Errors = ..., replacement: str = ..., normalize: _Form = ...
+    txt: str,
+    *,
+    errors: _Errors = ...,
+    replacement: str = ...,
+    normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> _Offsets: ...
 def unidecode_iter(
-    texts: Iterable[str], *, errors: _Errors = ..., replacement: str = ..., normalize: _Form = ...
+    texts: Iterable[str],
+    *,
+    errors: _Errors = ...,
+    replacement: str = ...,
+    normalize: _Form = ...,
+    emoji: bool = ...,
 ) -> Iterator[str]: ...
 def unidecode_batch(
     texts: Iterable[str],
@@ -42,6 +74,7 @@ def unidecode_batch(
     errors: _Errors = ...,
     replacement: str = ...,
     normalize: _Form = ...,
+    emoji: bool = ...,
     workers: int = ...,
 ) -> list[str]: ...
 def unidecode_batches(
@@ -51,6 +84,7 @@ def unidecode_batches(
     errors: _Errors = ...,
     replacement: str = ...,
     normalize: _Form = ...,
+    emoji: bool = ...,
     workers: int = ...,
 ) -> Iterator[list[str]]: ...
 def slugify(
@@ -60,6 +94,7 @@ def slugify(
     lowercase: bool = ...,
     max_length: int | None = ...,
     normalize: _Form = ...,
+    emoji: bool = ...,
     errors: _Errors = ...,
     replacement: str = ...,
 ) -> str: ...
@@ -74,6 +109,7 @@ class Transliterator:
         errors: _Errors = ...,
         replacement: str = ...,
         normalize: _Form = ...,
+        emoji: bool = ...,
     ) -> None: ...
     def __call__(self, txt: str) -> str: ...
     def lookup(self, char: str | int) -> str: ...

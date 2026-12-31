@@ -7,7 +7,7 @@ authors = [
     { name = "shaijing", email = "lingyu@science4ai.com" }
 ]
 requires-python = ">=3.13"
-license-files = ["src/text-unidecode/LICENSE.txt"]
+license-files = ["src/text-unidecode/LICENSE.txt", "src/unicode/LICENSE.txt"]
 dependencies = []
 classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",

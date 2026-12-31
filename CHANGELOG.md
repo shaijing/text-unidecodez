@@ -1,5 +1,9 @@
 # Implementation milestones
 
+## Unreleased
+
+Added `demojize` and opt-in `emoji=True` support for Unicode Emoji 18.0 sequences. Default transliteration stays compatible with text-unidecode 1.3.
+
 ## 1.0.0
 
 The public Python functions and class have type stubs, signature tests, and documented defaults. Cross-platform wheel builds and reference benchmarks are reproducible from the repository.
