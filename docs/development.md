@@ -55,6 +55,25 @@ Use `uv build` to create a source distribution and a native wheel in `dist/`. To
 
 For a direct in-place build, use `uv run zig build`. The Zig build defaults to the checkout's `.venv`. Pass `-Dpython=/path/to/python` to select another interpreter.
 
+The setuptools build looks for `zig` on `PATH`. Set `ZIG` to the compiler executable's absolute path to override it. You can build just the source archive with `uv build --sdist` without installing Zig.
+
+## GitHub Actions
+
+The **Build Python wheels** workflow in `.github/workflows/build.yml` runs only when you push a tag matching `v*` or start it manually. Each run builds wheels for CPython 3.10 through 3.15 on Linux, macOS and Windows. It installs Zig 0.17.1 and uses [uv on GitHub Actions](https://docs.astral.sh/uv/guides/integration/github/) to select the Python interpreter for each job.
+
+Each job runs the Zig tests, builds a wheel from the source archive and tests the installed wheel in an isolated environment. To reproduce the Python 3.10 job locally in a clean checkout, run the following commands in Bash.
+
+```sh
+uv python install 3.10
+zig test src/root.zig
+uv build --python 3.10 --out-dir dist/ci-310
+uv run --no-project --isolated --python 3.10 --with dist/ci-310/*.whl --with text-unidecode==1.3 python -I -m unittest discover -s tests
+```
+
+To run the full matrix, choose **Actions → Build Python wheels → Run workflow**. Download each tested wheel and the single source archive from the run's **Artifacts** section. The workflow has read-only repository permissions and does not publish to PyPI.
+
+Native builds target glibc 2.28 on Linux x86-64 and ARM64, macOS 12 on Intel and Apple Silicon, and MinGW on Windows x64. The macOS wheel contains the architecture of the running interpreter.
+
 ## Cross-platform wheels
 
 To build standard CPython 3.13 wheels on Linux x86-64 for Linux x86-64 and ARM64, macOS 12+ Intel and Apple Silicon, and Windows x64, run `uv run --python 3.13 scripts/build_wheels.py`. This downloads matching target headers with `uv`, compiles each binary with Zig, and runs `wheel pack` through `uvx`. Use `--headers PATH` to reuse target installations.
