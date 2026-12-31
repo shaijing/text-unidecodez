@@ -13,7 +13,7 @@ pub fn Module(comptime name: [:0]const u8, comptime methods: []const py.PyMethod
         // CPython retains the method table and updates m_base.
         var table = methods[0..methods.len].* ++ [_]py.PyMethodDef{.{}};
         var definition: py.PyModuleDef = .{
-            .m_base = py.pyz_module_head,
+            .m_base = py.module_head,
             .m_name = name,
             .m_size = 0,
             .m_methods = &table,

@@ -29,7 +29,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["zigforge @ git+https://github.com/shaijing/zigforge.git@0a58f4f4c9c89e8b2f5a2d10365752e3ab111cdd"]
+requires = ["zigforge @ git+https://github.com/shaijing/zigforge.git@6c364a1204275394139463af1db4532f452188e2"]
 build-backend = "zigforge"
 
 [tool.zigforge]

@@ -51,7 +51,9 @@ uv run benchmarks/compare.py
 
 ## Build distributions
 
-[ZigForge](https://github.com/shaijing/zigforge) reads `[tool.zigforge]` in `pyproject.toml`. Both the checkout and the source archive pin the same Git commit in `[build-system].requires`. The first build needs access to GitHub to fetch the backend. Installing a prebuilt wheel does not require Git, Zig or ZigForge.
+[ZigForge](https://github.com/shaijing/zigforge) reads `[tool.zigforge]` in `pyproject.toml`. The Python backend and the Zig helper in `build.zig.zon` pin the same Git commit. The first source build needs GitHub access for both downloads. Zig verifies the helper's package hash and caches it. Installing a prebuilt wheel does not require Git, Zig or ZigForge.
+
+`build.zig` uses `zigforge.addExtension` for CPython headers, the extension suffix and platform linking. It supplies the Unicode layout for CPython 3.10–3.13 through `extra_header` and imports the Zig core separately. When updating the backend, update the helper with `zig fetch --save=zigforge https://github.com/shaijing/zigforge/archive/COMMIT.tar.gz` using the same full commit ID.
 
 ```sh
 uv build
@@ -61,7 +63,7 @@ uv build --wheel -Coptimize=ReleaseSmall
 
 The first command builds a source archive and a native wheel in `dist/`. The others build only the requested wheel. The defaults are `ReleaseFast` and `baseline`. Use `uv sync --locked` for editable development. It places the extension beside the Python sources, so you can edit Python files without reinstalling.
 
-For a direct in-place build, use `uv run zig build`. The Zig build defaults to the checkout's `.venv`. Pass `-Dpython=/path/to/python` to select another interpreter.
+For a direct in-place build, use `uv run zig build`. This also installs the extension in `zig-out/`. Use `uv run zig build extension` to install only to the build prefix. The Zig build defaults to the checkout's `.venv`. Pass `-Dpython=/path/to/python` to select another interpreter.
 
 The backend looks for `zig` on `PATH`. Set `ZIG` to the compiler executable's absolute path to override it. You can build just the source archive with `uv build --sdist` without installing Zig.
 
