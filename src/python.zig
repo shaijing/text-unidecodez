@@ -72,55 +72,89 @@ pub fn isString(obj: Object) bool {
     return cls == &py.PyUnicode_Type or py.PyType_IsSubtype(cls, &py.PyUnicode_Type) != 0;
 }
 
-/// The callback borrows its argument and returns a new reference.
-/// Preallocate for exact builtins. Iterate subclasses and generators normally.
-pub fn mapToList(items: Object, comptime callback: fn (Object) Object) Object {
-    const cls = objectType(items);
-    defer if (free_threaded) decref(@ptrCast(cls));
-    if (cls == &py.PyList_Type) return mapSequence(items, true, callback);
-    if (cls == &py.PyTuple_Type) return mapSequence(items, false, callback);
+/// Borrows the input for its lifetime. Exact lists and tuples have a known
+/// size. Subclasses and other iterables use the Python iterator protocol.
+pub const Iterator = struct {
+    source: Object,
+    length: ?Count,
+    index: Count = 0,
+    kind: enum { list, tuple, iterator },
 
-    const iter = py.PyObject_GetIter(items);
-    if (iter == null) return null;
-    defer decref(iter);
-    const result = py.PyList_New(0);
-    if (result == null) return null;
-    while (true) {
-        const item = py.PyIter_Next(iter);
-        if (item == null) {
-            if (py.PyErr_Occurred() == null) return result;
-            break;
+    pub fn init(items: Object) ?Iterator {
+        const cls = objectType(items);
+        defer if (free_threaded) decref(@ptrCast(cls));
+        if (cls == &py.PyList_Type or cls == &py.PyTuple_Type) {
+            const length = py.PySequence_Size(items);
+            if (length < 0) return null;
+            return .{
+                .source = items,
+                .length = length,
+                .kind = if (cls == &py.PyList_Type) .list else .tuple,
+            };
         }
-        defer decref(item);
-        const value = callback(item);
-        if (value == null) break;
-        defer decref(value);
-        if (py.PyList_Append(result, value) < 0) break;
+        const iter = py.PyObject_GetIter(items);
+        if (iter == null) return null;
+        return .{ .source = iter, .length = null, .kind = .iterator };
     }
-    decref(result);
-    return null;
+
+    pub fn deinit(self: Iterator) void {
+        if (self.kind == .iterator) decref(self.source);
+    }
+
+    /// Return a new reference, or null on exhaustion or a Python exception.
+    pub fn next(self: *Iterator) Object {
+        if (self.kind == .iterator) return py.PyIter_Next(self.source);
+        if (self.index == self.length.?) return null;
+        const i = self.index;
+        self.index += 1;
+        return if (self.kind == .list)
+            py.PyList_GetItemRef(self.source, i)
+        else
+            py.PySequence_GetItem(self.source, i);
+    }
+};
+
+pub fn errorOccurred() bool {
+    return py.PyErr_Occurred() != null;
 }
 
-fn mapSequence(items: Object, comptime is_list: bool, comptime callback: fn (Object) Object) Object {
-    const count = py.PySequence_Size(items);
-    if (count < 0) return null;
-    const result = py.PyList_New(count);
-    if (result == null) return null;
-    var i: Count = 0;
-    while (i < count) : (i += 1) {
-        // Pin list elements across the callback. Tuple elements cannot change.
-        const item = if (is_list) py.PyList_GetItemRef(items, i) else py.PyTuple_GetItem(items, i);
-        if (item == null) break;
-        defer if (is_list) decref(item);
-        const value = callback(item);
-        if (value == null) break;
-        // Equivalent to PyList_SET_ITEM for a fresh, unpublished list.
-        const list: *py.PyListObject = @ptrCast(result);
-        list.ob_item[@intCast(i)] = value;
-    } else return result;
-    decref(result);
-    return null;
-}
+/// Owns a private list until finish(). A known length allows direct slot
+/// initialization, equivalent to PyList_SET_ITEM on a fresh list.
+pub const ListBuilder = struct {
+    object: Object,
+    length: ?Count,
+    index: Count = 0,
+
+    pub fn init(length: ?Count) ?ListBuilder {
+        const obj = py.PyList_New(length orelse 0);
+        if (obj == null) return null;
+        return .{ .object = obj, .length = length };
+    }
+
+    pub fn deinit(self: ListBuilder) void {
+        if (self.object != null) decref(self.object);
+    }
+
+    /// Consume a new reference, including on failure.
+    pub fn appendOwned(self: *ListBuilder, value: Object) bool {
+        if (self.length) |length| {
+            std.debug.assert(self.index < length);
+            const list: *py.PyListObject = @ptrCast(self.object);
+            list.ob_item[@intCast(self.index)] = value;
+            self.index += 1;
+            return true;
+        }
+        defer decref(value);
+        return py.PyList_Append(self.object, value) == 0;
+    }
+
+    pub fn finish(self: *ListBuilder) Object {
+        if (self.length) |length| std.debug.assert(self.index == length);
+        const obj = self.object;
+        self.object = null;
+        return obj;
+    }
+};
 
 // In CPython 3.13 these accessors are macros over C bitfields. Only use
 // this layout on little-endian targets with the expected 32-bit state.

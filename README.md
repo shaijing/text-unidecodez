@@ -47,9 +47,11 @@ Run `uv run benchmarks/benchmark.py` to measure median call time and peak Python
 
 ## Implementation
 
-- `src/root.zig` builds the mapping index at compile time and exposes `replacement(codepoint)` and `unidecode(allocator, text)`. The latter accepts UTF-8 input. The caller must free the returned slice.
-- `src/python.zig` handles CPython module registration, argument parsing, and string access. On CPython 3.13, it implements the Unicode macros in Zig for little-endian platforms with a 4-byte Unicode state field. The build reads field offsets and struct sizes from `Python.h`. Other 3.13 layouts use a UCS-4 copy. On CPython 3.14 and later, the extension accesses string buffers directly through functions exported by the interpreter.
-- `src/main.zig` registers `unidecode` and `unidecode_batch` in `text_unidecodez._native`. The Python package lives in `python/text_unidecodez/`.
+- `src/root.zig` owns the mapping table, output sizing, transliteration, and batch processing. Its standalone Zig API exposes `replacement(codepoint)` and `unidecode(allocator, text)`. The latter accepts UTF-8 input and returns a slice the caller must free. `PythonApi` defines the two Python entry points using bindings supplied at compile time.
+- `src/python.zig` provides reusable CPython bindings for module registration, arguments, strings, iterators, lists, exceptions, and reference counting.
+- `src/main.zig` connects the bindings to `PythonApi` and registers `unidecode` and `unidecode_batch` in `text_unidecodez._native`. The Python package lives in `python/text_unidecodez/`.
+
+On CPython 3.13, the bindings implement the Unicode macros in Zig for little-endian platforms with a 4-byte Unicode state field. The build reads field offsets and struct sizes from `Python.h`. Other 3.13 layouts use a UCS-4 copy. On CPython 3.14 and later, the extension accesses string buffers directly through functions exported by the interpreter.
 
 ## Data source
 
