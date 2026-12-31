@@ -72,3 +72,31 @@ class EmojiTests(unittest.TestCase):
         self.assertEqual(tr.lookup("🇨🇳"), "CN")
         self.assertEqual(tr.with_offsets("🇨🇳"), ("CN", [(0, 2)] * 2))
         self.assertEqual(tr.batch(["🇨🇳", "👍", "❤️"], workers=2), ["CN", "yes", ":red_heart:"])
+
+
+class EmojiOperationsTests(unittest.TestCase):
+    def test_canonical_emoji(self):
+        from text_unidecodez._data import load
+
+        canonical = load("shortcodes")
+        self.assertEqual(len(canonical), 3972)
+        for token, glyph in canonical.items():
+            self.assertEqual(z.emojize(token), glyph)
+            self.assertEqual(z.demojize(glyph), token)
+            self.assertEqual(z.count_emoji(glyph), 1)
+            self.assertEqual(z.grapheme_len(glyph), 1)
+            self.assertEqual(z.display_width(glyph), 2, token)
+
+    def test_complete_sequences(self):
+        glyphs = ["👍🏽", "👩‍💻", "🇨🇳", "❤️", "1️⃣", "👨‍👩‍👧‍👦"]
+        text = "中" + "".join(glyphs) + "文"
+        self.assertEqual(z.extract_emoji(text), glyphs)
+        self.assertEqual(z.count_emoji(text), len(glyphs))
+        self.assertEqual(z.emojize(z.demojize(text)), text)
+        self.assertEqual(z.remove_emoji(text), "中文")
+        self.assertEqual(z.strip_emoji_modifiers("👩🏽‍💻"), "👩‍💻")
+        self.assertEqual(z.emojize(":red_heart::missing:"), "❤️:missing:")
+        for glyph in glyphs:
+            self.assertTrue(z.is_emoji(glyph))
+        for text in ("", "ab", "😀😀", "❤︎", "1"):
+            self.assertFalse(z.is_emoji(text))

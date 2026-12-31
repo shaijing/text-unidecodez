@@ -93,6 +93,16 @@ def main():
     row("Slug", lambda: z.slugify("Café 北京!"), "cafe-bei-jing")
     converter = z.Transliterator({"😀": "X"}, {"北京": "BJ"})
     row("Custom dictionary", lambda: converter(text), "BJXe" * 512)
+    emoji_text = "A👩🏽‍💻中e\u0301" * 512
+    row("Emoji count", lambda: z.count_emoji(emoji_text), 512)
+    row("Grapheme count", lambda: z.grapheme_len(emoji_text), 2048)
+    row("Display width", lambda: z.display_width(emoji_text), 3072)
+    row("Script lookup", lambda: z.unicode_script("中"), "Han")
+    row("Emoji name (zh)", lambda: z.emoji_name("😀", "zh"), "嘿嘿")
+    row("Halfwidth", lambda: z.to_halfwidth("ＡＢＣ１２３"), "ABC123")
+    row("Mandarin with tones", lambda: z.pinyin("北京重庆", tones=True), "běi jīng chóng qìng")
+    process = z.TextProcessor(language="zh", emoji="shortcode", whitespace="normalize")
+    row("Text processor", lambda: process(" 北京  😀"), "bei jing :grinning_face:")
     large = [text * 32] * 64
     expected = [result * 32] * len(large)
     serial = row("64 × 65,536 characters / 1 worker", lambda: z.unidecode_batch(large), expected)

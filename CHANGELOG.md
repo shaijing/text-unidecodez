@@ -1,6 +1,36 @@
 # Implementation milestones
 
-## Unreleased
+## 2.0.0
+
+Added reusable `TextProcessor` pipelines with ordered batches, lazy iteration and optional language profiles. Added Mandarin pinyin, kana and Hangul romanization, Russian transliteration, Greek letter names and currency codes.
+
+## 1.7.0
+
+Added localized emoji and symbol names using CLDR in 13 locales.
+
+## 1.6.0
+
+Added extended grapheme segmentation, counting, slicing and terminal display width estimates.
+
+## 1.5.0
+
+Added Unicode 18.0 character properties, script detection, block lookup and script predicates.
+
+## 1.4.0
+
+Added selective text cleaning, category removal, punctuation conversion and whitespace handling.
+
+## 1.3.0
+
+Added Unicode names, code points, escapes and HTML entity conversion in both directions.
+
+## 1.2.0
+
+Added selective width, decimal, fraction, superscript, subscript, mathematical, unit, ligature, case and diacritic conversions.
+
+## 1.1.0
+
+Added reverse shortcode conversion, extraction, counting, recognition, modifier stripping and removal.
 
 Added `demojize` and opt-in `emoji=True` support for Unicode Emoji 18.0 sequences. Default transliteration stays compatible with text-unidecode 1.3.
 

@@ -155,7 +155,7 @@ class ContractTests(unittest.TestCase):
     def test_signatures(self):
         import inspect
 
-        self.assertEqual(z.__version__, "1.0.0")
+        self.assertEqual(z.__version__, "2.0.0")
         self.assertTrue(all(hasattr(z, name) for name in z.__all__))
         for func, first in ((z.unidecode, "txt"), (z.unidecode_batch, "texts")):
             params = inspect.signature(func).parameters

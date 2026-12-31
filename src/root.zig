@@ -1,6 +1,8 @@
 //! Transliteration using the text-unidecode 1.3 mapping.
 const std = @import("std");
 const emoji = @import("emoji.zig");
+const romanize = @import("romanize.zig");
+pub const unicode = @import("unicode.zig");
 
 // Each BMP entry has a little-endian 16-bit pool offset and a four-bit
 // length. scripts/generate_table.py deduplicates repeated replacements.
@@ -55,9 +57,9 @@ pub fn unidecode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     return output;
 }
 
-const Policy = enum { compat, ignore, replace, preserve, strict };
+const Policy = enum { compat, ignore, replace, preserve, strict, mapped, korean, pinyin, pinyin_tones };
 const Output = enum { text, length, bytes, into, offsets, emoji_lookup };
-const EmojiMode = enum { off, shortcode, only };
+const EmojiMode = enum { off, shortcode, only, remove };
 const Piece = struct {
     bytes: []const u8,
     chars: usize,
@@ -119,7 +121,8 @@ const Options = struct {
     spans: ?[][2]usize = null,
     dictionary: ?*const Dictionary = null,
     policy: Policy,
-    substitute: Piece,
+    // Replacement text for .replace, separator between matches for .mapped.
+    argument: Piece,
 };
 const Size = struct {
     bytes: usize = 0,
@@ -133,16 +136,20 @@ fn literal(cp: u32, scratch: *[4]u8) Piece {
 }
 
 fn resolve(cp: u32, options: Options, scratch: *[4]u8) ?Piece {
-    if (options.emoji_mode == .only) return literal(cp, scratch);
+    if (options.emoji_mode == .only or options.emoji_mode == .remove) return literal(cp, scratch);
+    switch (options.policy) {
+        .mapped, .korean, .pinyin, .pinyin_tones => return literal(cp, scratch),
+        else => {},
+    }
     const part = replacement(cp);
     if (options.policy == .compat or (cp <= 0xffff and
         !std.mem.eql(u8, part, "[?]") and !std.mem.eql(u8, part, "[?] ")))
         return .ascii(part);
     return switch (options.policy) {
-        .compat => unreachable,
+        .compat, .mapped, .korean, .pinyin, .pinyin_tones => unreachable,
         .strict => null,
         .ignore => .ascii(""),
-        .replace => options.substitute,
+        .replace => options.argument,
         .preserve => literal(cp, scratch),
     };
 }
@@ -154,8 +161,12 @@ fn longestMatch(units: anytype, options: Options) ?Dictionary.Match {
     if (options.emoji_mode != .off) {
         if (emoji.longest(units)) |match| {
             if (custom == null or match.consumed > custom.?.consumed)
-                return .{ .part = .ascii(match.bytes), .consumed = match.consumed };
+                return .{ .part = .ascii(if (options.emoji_mode == .remove) "" else match.bytes), .consumed = match.consumed };
         }
+    }
+    if (custom == null and (options.policy == .pinyin or options.policy == .pinyin_tones)) {
+        if (romanize.pinyin(units[0], options.policy == .pinyin_tones)) |reading|
+            return .{ .part = .{ .bytes = reading.bytes, .chars = reading.chars }, .consumed = 1 };
     }
     return custom;
 }
@@ -193,10 +204,32 @@ fn walk(units: anytype, options: Options, output: ?[]u8) Size {
     }
     var size: Size = .{};
     var scratch: [4]u8 = undefined;
+    var syllable: [16]u8 = undefined;
+    var previous_match = false;
     var index: usize = 0;
     while (index < units.len) {
         const match = longestMatch(units[index..], options);
-        const piece = if (match) |m| m.part else resolve(units[index], options, &scratch) orelse return .{ .invalid = index };
+        const piece = if (match) |m| m.part else unmapped: {
+            if (options.policy == .korean) {
+                // Do not carry a consonant across a dictionary replacement.
+                const start = if (previous_match) index else 0;
+                const end = if (options.dictionary != null and index + 1 < units.len and
+                    longestMatch(units[index + 1 ..], options) != null) index + 1 else units.len;
+                if (romanize.hangul(units[start..end], index - start, &syllable)) |bytes| break :unmapped Piece.ascii(bytes);
+            }
+            break :unmapped resolve(units[index], options, &scratch) orelse return .{ .invalid = index };
+        };
+        if (options.policy == .mapped or options.policy == .pinyin or options.policy == .pinyin_tones) {
+            if (previous_match and match != null and piece.chars != 0) {
+                const sep = options.argument;
+                if (output) |out| @memcpy(out[size.bytes..][0..sep.bytes.len], sep.bytes);
+                size.bytes +|= sep.bytes.len;
+                size.chars +|= sep.chars;
+            }
+            if (piece.chars != 0) previous_match = match != null;
+        } else if (options.policy == .korean) {
+            previous_match = match != null;
+        }
         const start = index;
         index += if (match) |m| m.consumed else 1;
         if (output) |out| @memcpy(out[size.bytes..][0..piece.bytes.len], piece.bytes);
@@ -263,6 +296,72 @@ pub fn PythonApi(comptime pyz: type) type {
             return capsule;
         }
 
+        pub fn propertyId(args: []const pyz.Object) pyz.Object {
+            const cp = pyz.nonnegativeCount(args[0]) orelse return null;
+            if (cp > 0x10ffff) return pyz.valueError("invalid Unicode code point");
+            return pyz.integer(unicode.get(@intCast(cp)).label);
+        }
+
+        const Scan = enum { emoji_list, emoji_count, emoji_test, clusters, cluster_count, width, wide_width };
+
+        pub fn scan(args: []const pyz.Object) pyz.Object {
+            const text = args[0];
+            if (!pyz.isString(text)) return pyz.typeError("expected a str");
+            const mode = pyz.enumValue(Scan, args[1]) orelse return null;
+            const view = pyz.Unicode.init(text) orelse return null;
+            defer view.deinit();
+            return switch (view) {
+                .ascii => scanUnits(text, pyz.asciiView(text) orelse return null, mode),
+                inline else => |units| scanUnits(text, units, mode),
+            };
+        }
+
+        fn scanUnits(text: pyz.Object, units: anytype, mode: Scan) pyz.Object {
+            if (mode == .cluster_count or mode == .width or mode == .wide_width) {
+                const state = if (units.len >= 8192) pyz.detach() else null;
+                const n = switch (mode) {
+                    .cluster_count => unicode.measure(units, .count),
+                    .width => unicode.measure(units, .columns),
+                    .wide_width => unicode.measure(units, .wide_columns),
+                    else => unreachable,
+                };
+                if (state != null) pyz.attach(state);
+                return pyz.integer(n);
+            }
+            if (mode == .clusters) {
+                var clusters = pyz.ListBuilder.init(null) orelse return null;
+                defer clusters.deinit();
+                var pos: usize = 0;
+                while (pos < units.len) {
+                    const end = pos + unicode.next(units[pos..], .count).length;
+                    const value = pyz.substring(text, pos, end);
+                    if (value == null or !clusters.appendOwned(value)) return null;
+                    pos = end;
+                }
+                return clusters.finish();
+            }
+            if (mode == .emoji_test) {
+                const match = emoji.longest(units);
+                return pyz.boolean(match != null and match.?.consumed == units.len);
+            }
+            var output = if (mode == .emoji_list) pyz.ListBuilder.init(null) orelse return null else null;
+            defer if (output) |list| list.deinit();
+            var index: usize = 0;
+            var count: usize = 0;
+            while (index < units.len) {
+                if (emoji.longest(units[index..])) |match| {
+                    if (output) |*list| {
+                        const value = pyz.substring(text, index, index + match.consumed);
+                        if (value == null or !list.appendOwned(value)) return null;
+                    }
+                    index += match.consumed;
+                    count += 1;
+                } else index += 1;
+            }
+            if (output) |*list| return list.finish();
+            return pyz.integer(count);
+        }
+
         pub fn convert(args: []const pyz.Object) pyz.Object {
             const text = args[0];
             if (!pyz.isString(text)) return pyz.typeError("expected a str");
@@ -272,7 +371,7 @@ pub fn PythonApi(comptime pyz: type) type {
             const options: Options = .{
                 .policy = policy,
                 .emoji_mode = pyz.enumValue(EmojiMode, args[6]) orelse return null,
-                .substitute = .{ .bytes = sub.bytes, .chars = sub.chars },
+                .argument = .{ .bytes = sub.bytes, .chars = sub.chars },
                 .dictionary = if (pyz.isNone(args[5])) null else Capsule.get(args[5]) orelse return null,
             };
             const mode = pyz.enumValue(Output, args[3]) orelse return null;
@@ -449,7 +548,7 @@ pub fn PythonApi(comptime pyz: type) type {
             const options: Options = .{
                 .policy = pyz.enumValue(Policy, args[1]) orelse return null,
                 .emoji_mode = pyz.enumValue(EmojiMode, args[5]) orelse return null,
-                .substitute = .{ .bytes = sub.bytes, .chars = sub.chars },
+                .argument = .{ .bytes = sub.bytes, .chars = sub.chars },
                 .dictionary = if (pyz.isNone(args[3])) null else Capsule.get(args[3]) orelse return null,
             };
             const workers = pyz.nonnegativeCount(args[4]) orelse return null;
@@ -538,6 +637,8 @@ pub fn PythonApi(comptime pyz: type) type {
 
 test {
     _ = emoji;
+    _ = unicode;
+    _ = romanize;
 }
 
 test "ASCII prefix across vector boundaries and unaligned slices" {

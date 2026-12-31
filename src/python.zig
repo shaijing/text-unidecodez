@@ -438,3 +438,11 @@ pub fn nonnegativeCount(obj: Object) ?usize {
     if (!errorOccurred()) _ = valueError("expected a non-negative integer");
     return null;
 }
+
+pub fn substring(text: Object, start: usize, end: usize) Object {
+    return py.PyUnicode_Substring(text, @intCast(start), @intCast(end));
+}
+
+pub fn boolean(value: bool) Object {
+    return py.PyBool_FromLong(@intFromBool(value));
+}

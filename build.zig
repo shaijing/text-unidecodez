@@ -93,7 +93,9 @@ pub fn build(b: *std.Build) void {
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = core })).step);
     // Keep debug test builds separate from the optimized editable install.
     const staging = b.addWriteFiles();
-    _ = staging.addCopyFile(b.path("python/text_unidecodez/__init__.py"), "text_unidecodez/__init__.py");
+    _ = staging.addCopyDirectory(b.path("python/text_unidecodez"), "text_unidecodez", .{
+        .include_extensions = &.{ ".py", ".json.gz" },
+    });
     _ = staging.addCopyFile(lib.getEmittedBin(), b.pathJoin(&.{ "text_unidecodez", filename }));
     const integration = b.addSystemCommand(&.{executable});
     integration.setCwd(staging.getDirectory());

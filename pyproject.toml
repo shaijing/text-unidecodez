@@ -1,13 +1,13 @@
 [project]
 name = "text-unidecodez"
-version = "1.0.0"
-description = "Unicode to ASCII transliteration in Zig for CPython"
+version = "2.0.0"
+description = "Unicode transliteration, emoji conversion and text processing in Zig for CPython"
 readme = "README.md"
 authors = [
     { name = "shaijing", email = "lingyu@science4ai.com" }
 ]
 requires-python = ">=3.13"
-license-files = ["src/text-unidecode/LICENSE.txt", "src/unicode/LICENSE.txt"]
+license-files = ["src/text-unidecode/LICENSE.txt", "src/unicode/LICENSE.txt", "src/unicode/CLDR-LICENSE.txt"]
 dependencies = []
 classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
@@ -28,7 +28,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["python"]
-include = ["text_unidecodez"]
+include = ["text_unidecodez", "text_unidecodez.data"]
+
+[tool.setuptools.package-data]
+"text_unidecodez.data" = ["*.json.gz"]
 
 [tool.uv]
 cache-keys = [
