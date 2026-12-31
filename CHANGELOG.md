@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Grouped Python helpers into `emoji`, `unicode`, `normalize` and `clean`. Use `romanize` for language profiles and `Transliterator` for buffers, lookups and offsets. Character overrides and phrases now share the `dictionary` argument. Both processors expose `iter`, `batch` and `batches`. See the [migration table](README.md#migrating-from-the-flat-api) for removed entry points.
+Grouped Python helpers into `emoji`, `unicode`, `normalize` and `clean`. Use `romanize` for language profiles and `Transliterator` for buffers, lookups and offsets. Character overrides and phrases now share the `dictionary` argument. Both processors expose `iter`, `batch` and `batches`. See the [migration table](docs/migration.md) for removed entry points.
 
 Moved Unicode tables from compressed Python resources into the Zig extension. Character name lookup now uses the canonical Unicode 18.0 names on every supported interpreter. Python-specific aliases and named sequences are no longer accepted.
 
