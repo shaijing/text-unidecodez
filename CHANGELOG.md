@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Replaced setuptools with the in-tree [zigbuild-python backend](backend/README.md). Use `uv build --wheel -Ctarget=...` to build a wheel for one target. Native editable installs and source archives use the same backend.
+Switched to [ZigForge](https://github.com/shaijing/zigforge), pinned to a Git commit in `pyproject.toml`. Use `uv build --wheel -Ctarget=...` to build a wheel for one target. Native editable installs and source archives use the same backend.
 
 Lowered the minimum supported CPython version to 3.10. No additional runtime dependencies are required.
 

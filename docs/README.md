@@ -23,6 +23,6 @@ The examples use `import text_unidecodez as z`. You can also import each module 
 - [How do I process an iterable in bounded batches?](transliteration.md#batches-and-streams)
 - [Which languages and writing systems are supported?](languages.md#coverage-and-limitations)
 - [How do I build wheels for another platform?](development.md#cross-platform-wheels)
-- [How do I use the Zig backend in another package?](../backend/README.md)
+- [How do I use ZigForge in another package?](https://github.com/shaijing/zigforge/blob/main/docs/build.md)
 - [How do I regenerate the data tables?](development.md#regenerate-and-verify-the-tables)
 - [Where are the benchmark results?](../benchmarks/RESULTS.md)

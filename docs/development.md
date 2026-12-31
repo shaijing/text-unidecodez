@@ -4,7 +4,7 @@
 
 ## Set up the checkout
 
-Use `uv` to manage Python, the project environment and the locked development dependencies. Source builds require Zig 0.17.1 and CPython 3.10+ with matching development headers. Run the following commands from the repository root.
+Use `uv` to manage Python, the project environment and the locked development dependencies. Source builds require Git, Zig 0.17.1 and CPython 3.10+ with matching development headers. Run the following commands from the repository root.
 
 ```sh
 uv sync --locked
@@ -29,7 +29,6 @@ You can also pass the path to a compatible wheel to `uv add` to skip local compi
 ```sh
 uv run ruff check .
 uv run zig build test
-uv run --no-project --isolated --with ./backend python -m unittest discover -s backend/tests
 ```
 
 The combined suite runs the Zig and Python tests, including a comparison of all Unicode code points against the pinned reference package. Debug test artifacts are isolated from the editable install. Use `uv run zig test src/root.zig` for the Zig tests alone.
@@ -52,7 +51,7 @@ uv run benchmarks/compare.py
 
 ## Build distributions
 
-The [zigbuild-python backend](../backend/README.md) reads `[tool.zigbuild]` in `pyproject.toml`. The source archive includes the backend, so you can build from a clean checkout or a released archive. Its build dependencies stay out of the runtime wheel.
+[ZigForge](https://github.com/shaijing/zigforge) reads `[tool.zigforge]` in `pyproject.toml`. Both the checkout and the source archive pin the same Git commit in `[build-system].requires`. The first build needs access to GitHub to fetch the backend. Installing a prebuilt wheel does not require Git, Zig or ZigForge.
 
 ```sh
 uv build
@@ -62,8 +61,6 @@ uv build --wheel -Coptimize=ReleaseSmall
 
 The first command builds a source archive and a native wheel in `dist/`. The others build only the requested wheel. The defaults are `ReleaseFast` and `baseline`. Use `uv sync --locked` for editable development. It places the extension beside the Python sources, so you can edit Python files without reinstalling.
 
-To distribute the backend itself, run `uv build backend --out-dir dist/backend`. Its [project contract](../backend/README.md#project-contract) describes the Zig build options for other projects.
-
 For a direct in-place build, use `uv run zig build`. The Zig build defaults to the checkout's `.venv`. Pass `-Dpython=/path/to/python` to select another interpreter.
 
 The backend looks for `zig` on `PATH`. Set `ZIG` to the compiler executable's absolute path to override it. You can build just the source archive with `uv build --sdist` without installing Zig.
@@ -72,7 +69,7 @@ The backend looks for `zig` on `PATH`. Set `ZIG` to the compiler executable's ab
 
 The **Build Python wheels** workflow in `.github/workflows/build.yml` runs only when you push a tag matching `v*` or start it manually. Each run builds wheels for CPython 3.10 through 3.15 on Linux, macOS and Windows. It installs Zig 0.17.1 and uses [uv on GitHub Actions](https://docs.astral.sh/uv/guides/integration/github/) to select the Python interpreter for each job.
 
-Each job tests the standalone backend and the Zig code, builds a wheel from the source archive and tests the installed wheel in an isolated environment. To reproduce the Python 3.10 job locally in a clean checkout, run the following commands in Bash.
+Each job tests the Zig code, builds a wheel from the source archive and tests the installed wheel in an isolated environment. To reproduce the Python 3.10 job locally in a clean checkout, run the following commands in Bash.
 
 ```sh
 uv python install 3.10
@@ -103,7 +100,7 @@ uv build --wheel --python 3.13 -Ctarget=x86_64-macos.12.0
 uv build --wheel --python 3.13 -Ctarget=x86_64-windows-gnu
 ```
 
-For a different OS or architecture, the backend downloads the matching CPython headers through `uv` and uses the target's import library on Windows. The cache defaults to `~/.cache/zigbuild-python`. Pass `-Cheaders=/path/to/cache` to reuse an existing cache. Cross builds require a standard CPython interpreter with a matching target distribution available through `uv`. Free-threaded and editable builds are native only.
+For a different OS or architecture, the backend downloads the matching CPython headers through `uv` and uses the target's import library on Windows. The cache defaults to `~/.cache/zigforge`. Pass `-Cheaders=/path/to/cache` to reuse an existing cache. Cross builds require a standard CPython interpreter with a matching target distribution available through `uv`. Free-threaded and editable builds are native only.
 
 To build all five targets, use `uv run --python 3.13 scripts/build_wheels.py`. The script calls the same backend for each wheel. Use `--headers PATH` to select a shared cache and `--out PATH` to change the output directory.
 

@@ -29,23 +29,14 @@ dev = [
 ]
 
 [build-system]
-build-backend = "zigbuild_python"
-backend-path = ["backend"]
-requires = [
-    "packaging>=24.2",
-    "pyproject-metadata>=0.12,<0.13",
-    "wheel>=0.46,<0.49",
-    "tomli>=2; python_version < '3.11'",
-]
+requires = ["zigforge @ git+https://github.com/shaijing/zigforge.git@0a58f4f4c9c89e8b2f5a2d10365752e3ab111cdd"]
+build-backend = "zigforge"
 
-[tool.zigbuild]
+[tool.zigforge]
 module-name = "text_unidecodez._native"
 python-source = "python"
 sdist-include = [
     "CHANGELOG.md",
-    "backend/README.md",
-    "backend/pyproject.toml",
-    "backend/tests/*.py",
     "docs/*.md",
     "scripts/*.py",
     "tests/*.py",
@@ -57,7 +48,6 @@ sdist-include = [
 [tool.uv]
 cache-keys = [
     { file = "pyproject.toml" },
-    { file = "backend/zigbuild_python/*.py" },
     { file = "build.zig*" },
     { file = "src/**/*" },
 ]

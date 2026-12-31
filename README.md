@@ -4,7 +4,7 @@ Unicode transliteration and text processing in Zig for CPython 3.10+. The defaul
 
 ## Get started with uv
 
-We recommend `uv` for installation and development. Source builds require Zig 0.17.1 and matching CPython development headers. Run these commands from the repository root.
+We recommend `uv` for installation and development. Source builds require Zig 0.17.1, matching CPython development headers and Git to fetch [ZigForge](https://github.com/shaijing/zigforge). Run these commands from the repository root.
 
 ```sh
 uv sync --locked
