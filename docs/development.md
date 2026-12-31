@@ -2,28 +2,62 @@
 
 [Documentation](README.md) · [Project overview](../README.md)
 
-## Build, test, and benchmark
+## Set up the checkout
 
-Source builds require Zig 0.17.1, CPython 3.10+ with matching development headers, and a Python build frontend. With `uv` installed, run these commands from the repository root.
+Use `uv` to manage Python, the project environment and the locked development dependencies. Source builds require Zig 0.17.1 and CPython 3.10+ with matching development headers. Run the following commands from the repository root.
 
 ```sh
 uv sync --locked
 uv run text-unidecodez "你好，世界！"
-zig build test
-uv run benchmarks/benchmark.py
-uv run benchmarks/compare.py
-uv build
 ```
 
-The checkout defaults to Python 3.13. To run the suite on Python 3.10 in a separate environment, use `UV_PROJECT_ENVIRONMENT=.venv310 uv sync --locked --python 3.10` and `zig build test -Dpython=.venv310/bin/python` on Linux or macOS.
+The checkout defaults to Python 3.13 via `.python-version`. `uv sync` installs the project in `.venv`, including the Zig extension. Use `uv run python` for an interactive session. You can run all the commands below without activating the environment.
 
-`zig build` builds the extension in place. Select an interpreter with `-Dpython=/path/to/python`. Run `zig test src/root.zig` for standalone Zig tests. The Python suite compares all Unicode code points against the pinned development dependency. Debug test artifacts are isolated from the editable install.
+## Add the library to another project
 
-The [benchmark report](../benchmarks/RESULTS.md) covers latency, peak traced allocations, and worker scaling. Rebuild with `zig build -Doptimize=ReleaseFast -Dcpu=baseline` before measuring a checkout that previously ran a debug build.
+From the consuming project's root, use `uv add` with the path to this checkout. Replace the example path with your local directory.
+
+```sh
+uv add /path/to/text-unidecodez
+uv run python -c "from text_unidecodez import unidecode; print(unidecode('café'))"
+```
+
+You can also pass the path to a compatible wheel to `uv add` to skip local compilation.
+
+## Run checks and tests
+
+```sh
+uv run ruff check .
+uv run zig build test
+```
+
+The combined suite runs the Zig and Python tests, including a comparison of all Unicode code points against the pinned reference package. Debug test artifacts are isolated from the editable install. Use `uv run zig test src/root.zig` for the Zig tests alone.
+
+To test the minimum supported Python version in an isolated environment while keeping the checkout on Python 3.13, run the Python suite with an explicit interpreter.
+
+```sh
+uv run --isolated --locked --python 3.10 python -m unittest discover -s tests
+```
+
+## Benchmark
+
+Build the optimized extension in place before timing it. The [benchmark report](../benchmarks/RESULTS.md) covers latency, peak traced allocations and worker scaling.
+
+```sh
+uv run zig build -Doptimize=ReleaseFast -Dcpu=baseline
+uv run benchmarks/benchmark.py
+uv run benchmarks/compare.py
+```
+
+## Build distributions
+
+Use `uv build` to create a source distribution and a native wheel in `dist/`. To build only a wheel for a specific CPython version, use `uv build --wheel --python 3.10`.
+
+For a direct in-place build, use `uv run zig build`. The Zig build defaults to the checkout's `.venv`. Pass `-Dpython=/path/to/python` to select another interpreter.
 
 ## Cross-platform wheels
 
-To build standard CPython 3.13 wheels on Linux x86-64 for Linux x86-64 and ARM64, macOS 12+ Intel and Apple Silicon, and Windows x64, run `uv run --python 3.13 scripts/build_wheels.py`. This downloads matching target headers with `uv`, compiles each binary with Zig, and runs `wheel pack` through `uvx`. Use `--headers PATH` to reuse target installations. For a native wheel, select the target interpreter directly, for example `uv build --wheel --python 3.10`.
+To build standard CPython 3.13 wheels on Linux x86-64 for Linux x86-64 and ARM64, macOS 12+ Intel and Apple Silicon, and Windows x64, run `uv run --python 3.13 scripts/build_wheels.py`. This downloads matching target headers with `uv`, compiles each binary with Zig, and runs `wheel pack` through `uvx`. Use `--headers PATH` to reuse target installations.
 
 ## Implementation and data
 
@@ -49,7 +83,7 @@ Run the generators from the repository root. The first generates the forward emo
 ```sh
 uv run scripts/generate_emoji.py
 uv run scripts/generate_unicode.py
-zig build
+uv run zig build
 uv run scripts/generate_emoji.py --check
 uv run scripts/generate_unicode.py --check
 ```

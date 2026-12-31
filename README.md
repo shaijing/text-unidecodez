@@ -2,15 +2,20 @@
 
 Unicode transliteration and text processing in Zig for CPython 3.10+. The default `unidecode()` matches `text-unidecode` 1.3. The extension works offline and has no third-party runtime dependencies.
 
-## Install from source
+## Get started with uv
 
-Install Zig 0.17.1 and the development headers for your Python version. Then run this command from the repository root.
+We recommend `uv` for installation and development. Source builds require Zig 0.17.1 and matching CPython development headers. Run these commands from the repository root.
 
 ```sh
-python -m pip install .
+uv sync --locked
+uv run text-unidecodez "你好，世界！"
 ```
 
-## Quick start
+To use the library in another project, see [adding it with uv](docs/development.md#add-the-library-to-another-project).
+
+## Python examples
+
+Start Python with `uv run python` and try the following examples.
 
 ```python
 import text_unidecodez as z
