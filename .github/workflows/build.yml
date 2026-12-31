@@ -12,6 +12,8 @@ jobs:
   build:
     name: ${{ matrix.os }} / CPython ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    outputs:
+      wheel_count: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,3 +60,44 @@ jobs:
           name: sdist
           path: dist/*.tar.gz
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - name: Collect tested distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release or refresh existing assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          EXPECTED_WHEELS: ${{ needs.build.outputs.wheel_count }}
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          sources=(dist/*.tar.gz)
+          if [[ ${#wheels[@]} != "$EXPECTED_WHEELS" || ${#sources[@]} != 1 ]]; then
+            echo "::error::Expected $EXPECTED_WHEELS wheels and one source archive, found ${#wheels[@]} and ${#sources[@]}"
+            exit 1
+          fi
+          # An older run must not publish its binaries after a tag moves.
+          if [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::The tag no longer points to this build"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${wheels[@]}" "${sources[@]}" --clobber
+          else
+            gh release create "$TAG" "${wheels[@]}" "${sources[@]}" \
+              --verify-tag --title "text-unidecodez $TAG" --generate-notes
+          fi

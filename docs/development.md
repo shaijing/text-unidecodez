@@ -81,9 +81,15 @@ uv build --python 3.10 --out-dir dist/ci-310
 uv run --no-project --isolated --python 3.10 --with dist/ci-310/*.whl --with text-unidecode==1.3 python -I -m unittest discover -s tests
 ```
 
-To run the full matrix, choose **Actions → Build Python wheels → Run workflow**. Download each tested wheel and the single source archive from the run's **Artifacts** section. The workflow has read-only repository permissions and does not publish to PyPI.
+To run the full matrix without publishing a release, choose **Actions → Build Python wheels → Run workflow**. Download the tested wheels and source archive from the run's **Artifacts** section.
 
 Native builds target glibc 2.28 on Linux x86-64 and ARM64, macOS 12 on Intel and Apple Silicon, and MinGW on Windows x64. The macOS wheel contains the architecture of the running interpreter.
+
+### GitHub Releases
+
+Pushing a tag matching `v*` starts the build and publishes a [GitHub Release](https://github.com/shaijing/text-unidecodez/releases) after every job in the matrix passes. GitHub generates the release notes. The release includes one wheel per matrix job and one source archive, currently 18 wheels and one `.tar.gz` file.
+
+The release job checks the artifact count and verifies that the tag still points to the tested commit. Rerunning a tag build for an existing release replaces matching assets and preserves the release notes. Only the release job has `contents: write` permission. The workflow uses GitHub's built-in token and does not publish to PyPI.
 
 ## Cross-platform wheels
 
