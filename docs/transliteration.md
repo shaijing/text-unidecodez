@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Project overview](../README.md)
 
-Unicode transliteration in Zig for CPython 3.13 and later. The default `unidecode(txt)` matches `text-unidecode` 1.3, including trailing spaces, placeholders, embedded NULs, and skipped supplementary characters. The extension has no third-party runtime dependencies.
+Unicode transliteration in Zig for CPython 3.10 and later. The default `unidecode(txt)` matches `text-unidecode` 1.3, including trailing spaces, placeholders, embedded NULs, and skipped supplementary characters. The extension has no third-party runtime dependencies.
 
 ```python
 from text_unidecodez import Transliterator, unidecode, unidecode_batch

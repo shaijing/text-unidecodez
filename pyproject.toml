@@ -6,11 +6,14 @@ readme = "README.md"
 authors = [
     { name = "shaijing", email = "lingyu@science4ai.com" }
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.10"
 license-files = ["src/text-unidecode/LICENSE.txt", "src/unicode/LICENSE.txt", "src/unicode/CLDR-LICENSE.txt"]
 dependencies = []
 classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",

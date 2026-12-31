@@ -12,8 +12,8 @@ pub fn build(b: *std.Build) void {
     const config = b.run(&.{
         python, "-c",
         \\import os, sys, sysconfig as s
-        \\if sys.implementation.name != 'cpython' or sys.version_info < (3, 13):
-        \\    sys.exit('text-unidecodez requires CPython 3.13 or later')
+        \\if sys.implementation.name != 'cpython' or sys.version_info < (3, 10):
+        \\    sys.exit('text-unidecodez requires CPython 3.10 or later')
         \\include = s.get_path('include')
         \\if not os.path.isfile(os.path.join(include, 'Python.h')):
         \\    sys.exit(f'Missing {include}/Python.h for {sys.executable}')
@@ -45,7 +45,7 @@ pub fn build(b: *std.Build) void {
         \\static const PyModuleDef_Base pyz_module_head = PyModuleDef_HEAD_INIT;
         \\// translate-c makes structs with bitfields opaque. Ask the C frontend
         \\// for their target-specific layout, including free-threaded builds.
-        \\#if PY_MAJOR_VERSION == 3 && PY_MINOR_VERSION == 13
+        \\#if PY_MAJOR_VERSION == 3 && PY_MINOR_VERSION <= 13
         \\enum {
         \\    pyz_length_offset = offsetof(PyASCIIObject, length),
         \\    pyz_state_offset = offsetof(PyASCIIObject, state),

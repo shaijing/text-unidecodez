@@ -1,6 +1,6 @@
 # text-unidecodez
 
-Unicode transliteration and text processing in Zig for CPython 3.13+. The default `unidecode()` matches `text-unidecode` 1.3. The extension works offline and has no third-party runtime dependencies.
+Unicode transliteration and text processing in Zig for CPython 3.10+. The default `unidecode()` matches `text-unidecode` 1.3. The extension works offline and has no third-party runtime dependencies.
 
 ## Install from source
 

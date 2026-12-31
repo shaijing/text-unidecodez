@@ -4,7 +4,7 @@
 
 ## Build, test, and benchmark
 
-Source builds require Zig 0.17.1, CPython 3.13+ with matching development headers, and a Python build frontend. With `uv` installed, run these commands from the repository root.
+Source builds require Zig 0.17.1, CPython 3.10+ with matching development headers, and a Python build frontend. With `uv` installed, run these commands from the repository root.
 
 ```sh
 uv sync --locked
@@ -15,18 +15,20 @@ uv run benchmarks/compare.py
 uv build
 ```
 
+The checkout defaults to Python 3.13. To run the suite on Python 3.10 in a separate environment, use `UV_PROJECT_ENVIRONMENT=.venv310 uv sync --locked --python 3.10` and `zig build test -Dpython=.venv310/bin/python` on Linux or macOS.
+
 `zig build` builds the extension in place. Select an interpreter with `-Dpython=/path/to/python`. Run `zig test src/root.zig` for standalone Zig tests. The Python suite compares all Unicode code points against the pinned development dependency. Debug test artifacts are isolated from the editable install.
 
 The [benchmark report](../benchmarks/RESULTS.md) covers latency, peak traced allocations, and worker scaling. Rebuild with `zig build -Doptimize=ReleaseFast -Dcpu=baseline` before measuring a checkout that previously ran a debug build.
 
 ## Cross-platform wheels
 
-To build standard CPython 3.13 wheels on Linux x86-64 for Linux x86-64 and ARM64, macOS 12+ Intel and Apple Silicon, and Windows x64, run `uv run --python 3.13 scripts/build_wheels.py`. This downloads matching target headers with `uv`, compiles each binary with Zig, and runs `wheel pack` through `uvx`. Use `--headers PATH` to reuse target installations. For other native Python ABIs, use `uv build --wheel --python 3.14` or select the desired interpreter.
+To build standard CPython 3.13 wheels on Linux x86-64 for Linux x86-64 and ARM64, macOS 12+ Intel and Apple Silicon, and Windows x64, run `uv run --python 3.13 scripts/build_wheels.py`. This downloads matching target headers with `uv`, compiles each binary with Zig, and runs `wheel pack` through `uvx`. Use `--headers PATH` to reuse target installations. For a native wheel, select the target interpreter directly, for example `uv build --wheel --python 3.10`.
 
 ## Implementation and data
 
 - `src/root.zig` owns transliteration, offsets, the dictionary, slugs, and parallel work. The standalone Zig functions are `replacement(codepoint)` and `unidecode(allocator, text)`. The latter accepts UTF-8 and returns a caller-owned slice.
-- `src/python.zig` supplies generic CPython bindings. On little-endian CPython 3.13 with a four-byte Unicode state, it reads offsets and structure sizes from the target headers. Other 3.13 layouts use a UCS-4 copy. CPython 3.14+ uses exported Unicode accessors.
+- `src/python.zig` supplies generic CPython bindings. On little-endian CPython 3.10–3.13 with a four-byte Unicode state, it reads offsets and structure sizes from the target headers. Other layouts on those versions use a UCS-4 copy. CPython 3.14+ uses exported Unicode accessors.
 - `src/main.zig` registers the native functions. The package in `python/text_unidecodez` supplies the public API, lazy iteration, and normalization through Python's `unicodedata`.
 
 ## Embedded Unicode data

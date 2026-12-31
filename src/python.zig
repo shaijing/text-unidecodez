@@ -4,6 +4,8 @@ const py = @import("py");
 
 pub const Object = [*c]py.PyObject;
 pub const Count = py.Py_ssize_t;
+const FastCall = if (@hasDecl(py, "PyCFunctionFast")) py.PyCFunctionFast else py._PyCFunctionFast;
+const FastCallKeywords = if (@hasDecl(py, "PyCFunctionFastWithKeywords")) py.PyCFunctionFastWithKeywords else py._PyCFunctionFastWithKeywords;
 pub const free_threaded = @hasDecl(py, "Py_GIL_DISABLED");
 
 pub fn Module(comptime name: [:0]const u8, comptime methods: []const py.PyMethodDef) type {
@@ -47,7 +49,7 @@ pub fn singleArgMethod(
         fn call(module: Object, args: [*c]const Object, nargs: Count, names: Object) callconv(.c) Object {
             const nkeys = if (names == null) 0 else py.PyTuple_Size(names);
             if (nargs == 1 and nkeys == 0) return callback(args[0]);
-            if (nargs == 0 and nkeys == 1 and py.PyUnicode_EqualToUTF8(py.PyTuple_GetItem(names, 0), param) == 1)
+            if (nargs == 0 and nkeys == 1 and py.PyUnicode_CompareWithASCIIString(py.PyTuple_GetItem(names, 0), param) == 0)
                 return callback(args[0]);
             // Only the extended keyword interface needs a Python adapter.
             if (nkeys != 0) {
@@ -59,7 +61,7 @@ pub fn singleArgMethod(
             return typeError(name ++ "() requires exactly one argument: " ++ param);
         }
     };
-    const method: py.PyCFunctionFastWithKeywords = Wrapper.call;
+    const method: FastCallKeywords = Wrapper.call;
     return .{
         .ml_name = name,
         .ml_meth = @ptrCast(method),
@@ -121,7 +123,7 @@ pub const Iterator = struct {
         if (self.index == self.length.?) return null;
         const i = self.index;
         self.index += 1;
-        return if (self.kind == .list)
+        return if (@hasDecl(py, "PyList_GetItemRef") and self.kind == .list)
             py.PyList_GetItemRef(self.source, i)
         else
             py.PySequence_GetItem(self.source, i);
@@ -170,26 +172,31 @@ pub const ListBuilder = struct {
     }
 };
 
-// In CPython 3.13 these accessors are macros over C bitfields. Only use
+// In CPython 3.10–3.13 these accessors are macros over C bitfields. Only use
 // this layout on little-endian targets with the expected 32-bit state.
-const use_macros = py.PY_MAJOR_VERSION == 3 and py.PY_MINOR_VERSION == 13 and
+const use_macros = py.PY_MAJOR_VERSION == 3 and py.PY_MINOR_VERSION <= 13 and
     py.PY_LITTLE_ENDIAN != 0 and py.pyz_state_size == 4;
 const direct_unicode = use_macros or py.PY_MINOR_VERSION >= 14;
 
-const Unicode313 = struct {
-    // First byte of PyASCIIObject.state in CPython 3.13 and 3.13t.
+const UnicodeLayout = struct {
+    // The high bit changed from ready to statically_allocated in 3.12.
     const State = packed struct(u8) {
         interned: u2,
         kind: u3,
         compact: bool,
         ascii: bool,
-        statically_allocated: bool,
+        ready_or_static: bool,
     };
 
     // PyUnicode_IS_ASCII, PyUnicode_KIND and PyUnicode_GET_LENGTH.
-    fn view(text: Object) Unicode {
+    fn view(text: Object) ?Unicode {
         const base: [*]const u8 = @ptrCast(text);
-        const state: State = @bitCast(@atomicLoad(u8, &base[py.pyz_state_offset], .monotonic));
+        var state: State = @bitCast(@atomicLoad(u8, &base[py.pyz_state_offset], .monotonic));
+        if (py.PY_MINOR_VERSION < 12 and !state.ready_or_static) {
+            // Legacy strings must materialize their canonical representation first.
+            if (py._PyUnicode_Ready(text) < 0) return null;
+            state = @bitCast(base[py.pyz_state_offset]);
+        }
         if (state.ascii) return .ascii;
         const length: *align(1) const Count = @ptrCast(base + py.pyz_length_offset);
         return Unicode.fromData(state.kind, data(base, state), @intCast(length.*));
@@ -213,7 +220,7 @@ pub const Unicode = union(enum) {
 
     /// Keep the input str alive until deinit. Only the fallback owns a copy.
     pub fn init(text: Object) ?Unicode {
-        if (use_macros) return Unicode313.view(text);
+        if (use_macros) return UnicodeLayout.view(text);
         const length = py.PyUnicode_GetLength(text);
         if (length < 0) return null;
         const len: usize = @intCast(length);
@@ -289,7 +296,7 @@ pub fn positional(comptime name: [:0]const u8, comptime arity: usize, comptime c
             return callback(args[0..arity]);
         }
     };
-    const method: py.PyCFunctionFast = Wrapper.call;
+    const method: FastCall = Wrapper.call;
     return .{ .ml_name = name, .ml_meth = @ptrCast(method), .ml_flags = py.METH_FASTCALL };
 }
 
@@ -390,11 +397,14 @@ pub const Buffer = struct {
 };
 
 pub fn none() Object {
-    return py.Py_GetConstant(py.Py_CONSTANT_NONE);
+    if (@hasDecl(py, "Py_GetConstant")) return py.Py_GetConstant(py.Py_CONSTANT_NONE);
+    py.Py_IncRef(py.Py_None());
+    return py.Py_None();
 }
 
 pub fn isNone(obj: Object) bool {
-    return obj == py.Py_GetConstantBorrowed(py.Py_CONSTANT_NONE);
+    if (@hasDecl(py, "Py_GetConstantBorrowed")) return obj == py.Py_GetConstantBorrowed(py.Py_CONSTANT_NONE);
+    return obj == py.Py_None();
 }
 
 pub fn pair(obj: Object) ?[2]Object {

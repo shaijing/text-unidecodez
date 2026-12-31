@@ -1,7 +1,7 @@
 """Shared conversion settings, native callbacks and reusable ASCII transliteration."""
 
-from collections.abc import Buffer, Iterable, Iterator, Mapping
-from itertools import batched
+import sys
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Literal, NamedTuple
 from unicodedata import combining
 from unicodedata import normalize as _normalize
@@ -9,8 +9,29 @@ from unicodedata import normalize as _normalize
 from . import _native
 from ._native import unidecode, unidecode_batch
 
-type _Errors = Literal["compat", "ignore", "replace", "preserve", "strict"]
-type _Form = Literal["NFC", "NFD", "NFKC", "NFKD"] | None
+if sys.version_info >= (3, 12):
+    from collections.abc import Buffer
+    from itertools import batched
+else:
+    import operator
+    from itertools import islice
+
+    # The native buffer protocol checks writability and contiguity.
+    Buffer = object
+
+    def batched(iterable, n):
+        """Match itertools.batched, including immediate argument validation."""
+        n = operator.index(n)
+        if n < 1:
+            raise ValueError("batch size must be positive")
+        if n > sys.maxsize:
+            raise OverflowError("batch size is too large")
+        source = iter(iterable)
+        return iter(lambda: tuple(islice(source, n)), ())
+
+
+_Errors = Literal["compat", "ignore", "replace", "preserve", "strict"]
+_Form = Literal["NFC", "NFD", "NFKC", "NFKD"] | None
 
 
 class _Options(NamedTuple):
@@ -168,8 +189,6 @@ def _slug(text, separator, lowercase, max_length):
     if type(lowercase) is not bool:
         raise TypeError("lowercase must be bool")
     if max_length is None:
-        import sys
-
         max_length = sys.maxsize
     if type(max_length) is not int or max_length < 0:
         raise ValueError("max_length must be a non-negative integer or None")

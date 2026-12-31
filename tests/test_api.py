@@ -54,6 +54,17 @@ class PublicApiTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             z.Transliterator(mapping={"é": "e"})
 
+    def test_batch_size_validation(self):
+        processor = z.Transliterator()
+        for size in (0, -1):
+            with self.assertRaises(ValueError):
+                processor.batches([], size)
+        with self.assertRaises(TypeError):
+            processor.batches([], 1.5)
+        with self.assertRaises(OverflowError):
+            processor.batches([], 1 << 100)
+        self.assertEqual(list(processor.batches(iter([]), 2)), [])
+
     def test_iterator_configuration(self):
         class Subclass(z.Transliterator):
             def __call__(self, txt):
