@@ -94,7 +94,7 @@ pub fn build(b: *std.Build) void {
     // Keep debug test builds separate from the optimized editable install.
     const staging = b.addWriteFiles();
     _ = staging.addCopyDirectory(b.path("python/text_unidecodez"), "text_unidecodez", .{
-        .include_extensions = &.{ ".py", ".json.gz" },
+        .include_extensions = &.{".py"},
     });
     _ = staging.addCopyFile(lib.getEmittedBin(), b.pathJoin(&.{ "text_unidecodez", filename }));
     const integration = b.addSystemCommand(&.{executable});

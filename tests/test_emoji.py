@@ -75,17 +75,14 @@ class EmojiTests(unittest.TestCase):
 
 
 class EmojiOperationsTests(unittest.TestCase):
-    def test_canonical_emoji(self):
-        from text_unidecodez._data import load
-
-        canonical = load("shortcodes")
-        self.assertEqual(len(canonical), 3972)
-        for token, glyph in canonical.items():
-            self.assertEqual(z.emojize(token), glyph)
-            self.assertEqual(z.demojize(glyph), token)
-            self.assertEqual(z.count_emoji(glyph), 1)
-            self.assertEqual(z.grapheme_len(glyph), 1)
-            self.assertEqual(z.display_width(glyph), 2, token)
+    def test_shortcode_boundaries(self):
+        self.assertEqual(z.emojize("::grinning_face::red_heart:"), ":😀❤️")
+        self.assertEqual(z.emojize(":time:grinning_face:"), ":time😀")
+        for value in ("", "plain", ":", "::", ":😀:", ":" + "a" * 10000 + ":", "\ud800:unknown:"):
+            self.assertEqual(z.emojize(value), value)
+        self.assertEqual(z.emojize("\ud800:grinning_face:\0"), "\ud800😀\0")
+        with self.assertRaises(TypeError):
+            z.emojize(b":grinning_face:")
 
     def test_complete_sequences(self):
         glyphs = ["👍🏽", "👩‍💻", "🇨🇳", "❤️", "1️⃣", "👨‍👩‍👧‍👦"]

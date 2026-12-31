@@ -1,6 +1,7 @@
 //! Transliteration using the text-unidecode 1.3 mapping.
 const std = @import("std");
 const emoji = @import("emoji.zig");
+const tables = @import("tables.zig");
 const romanize = @import("romanize.zig");
 pub const unicode = @import("unicode.zig");
 
@@ -118,6 +119,7 @@ const Dictionary = struct {
 
 const Options = struct {
     emoji_mode: EmojiMode = .off,
+    transform: ?tables.Transform = null,
     spans: ?[][2]usize = null,
     dictionary: ?*const Dictionary = null,
     policy: Policy,
@@ -192,7 +194,28 @@ fn compatWrite(units: anytype, first: usize, out: []u8) void {
 }
 
 // Sizing and writing use the same rules. No Python calls or mutable globals.
+fn translateUnits(units: anytype, kind: tables.Transform, output: ?[]u8) Size {
+    var size: Size = .{};
+    var scratch: [4]u8 = undefined;
+    var index: usize = 0;
+    while (index < units.len) {
+        const part: Piece = if (tables.match(kind, units[index..])) |m| part: {
+            index += m.consumed;
+            break :part .{ .bytes = m.bytes, .chars = m.chars };
+        } else part: {
+            const cp = units[index];
+            index += 1;
+            break :part literal(cp, &scratch);
+        };
+        if (output) |out| @memcpy(out[size.bytes..][0..part.bytes.len], part.bytes);
+        size.bytes +|= part.bytes.len;
+        size.chars +|= part.chars;
+    }
+    return size;
+}
+
 fn walk(units: anytype, options: Options, output: ?[]u8) Size {
+    if (options.transform) |kind| return translateUnits(units, kind, output);
     if (options.policy == .compat and options.dictionary == null and options.spans == null and options.emoji_mode == .off) {
         const first = asciiPrefix(units);
         if (output) |out| {
@@ -296,10 +319,50 @@ pub fn PythonApi(comptime pyz: type) type {
             return capsule;
         }
 
-        pub fn propertyId(args: []const pyz.Object) pyz.Object {
+        pub fn field(args: []const pyz.Object) pyz.Object {
             const cp = pyz.nonnegativeCount(args[0]) orelse return null;
             if (cp > 0x10ffff) return pyz.valueError("invalid Unicode code point");
-            return pyz.integer(unicode.get(@intCast(cp)).label);
+            const column = pyz.enumValue(tables.Field, args[1]) orelse return null;
+            return pyz.decode(tables.field(unicode.get(@intCast(cp)).label, column));
+        }
+
+        pub fn name(args: []const pyz.Object) pyz.Object {
+            const cp = pyz.nonnegativeCount(args[0]) orelse return null;
+            if (cp > 0x10ffff) return pyz.valueError("invalid Unicode code point");
+            var scratch: [256]u8 = undefined;
+            return pyz.decode(tables.name(@intCast(cp), &scratch) orelse return pyz.none());
+        }
+
+        pub fn lookupName(args: []const pyz.Object) pyz.Object {
+            const key = pyz.Encoded.init(args[0]) orelse return null;
+            defer key.deinit();
+            const cp = tables.lookup(key.bytes) orelse return pyz.none();
+            return pyz.stringFromOrdinal(@intCast(cp));
+        }
+
+        pub fn label(args: []const pyz.Object) pyz.Object {
+            const locale = pyz.nonnegativeCount(args[1]) orelse return null;
+            if (locale >= tables.locale_count) return pyz.valueError("invalid locale index");
+            const glyph = pyz.Encoded.init(args[0]) orelse return null;
+            defer glyph.deinit();
+            return pyz.decode(tables.label(glyph.bytes, locale) orelse return pyz.none());
+        }
+
+        pub fn translate(args: []const pyz.Object) pyz.Object {
+            const text = args[0];
+            if (!pyz.isString(text) or !pyz.isString(args[1])) return pyz.typeError("expected a str");
+            const key = pyz.asciiView(args[1]) orelse return null;
+            const kind = std.meta.stringToEnum(tables.Transform, key) orelse return pyz.valueError("invalid transform");
+            const options: Options = .{ .policy = .mapped, .transform = kind, .argument = .ascii("") };
+            const view = pyz.Unicode.init(text) orelse return null;
+            defer view.deinit();
+            return switch (view) {
+                .ascii => if (kind != .full and kind != .emojize)
+                    pyz.stringFromObject(text)
+                else
+                    render(text, pyz.asciiView(text) orelse return null, options, .text, null),
+                inline else => |units| render(text, units, options, .text, null),
+            };
         }
 
         const Scan = enum { emoji_list, emoji_count, emoji_test, clusters, cluster_count, width, wide_width };
@@ -637,6 +700,7 @@ pub fn PythonApi(comptime pyz: type) type {
 
 test {
     _ = emoji;
+    _ = tables;
     _ = unicode;
     _ = romanize;
 }

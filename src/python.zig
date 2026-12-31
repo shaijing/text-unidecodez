@@ -389,6 +389,10 @@ pub const Buffer = struct {
     }
 };
 
+pub fn none() Object {
+    return py.Py_GetConstant(py.Py_CONSTANT_NONE);
+}
+
 pub fn isNone(obj: Object) bool {
     return obj == py.Py_GetConstantBorrowed(py.Py_CONSTANT_NONE);
 }

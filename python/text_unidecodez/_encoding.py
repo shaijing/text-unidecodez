@@ -2,12 +2,10 @@
 
 import html
 import re
-import unicodedata as ud
 from collections.abc import Iterable
-from functools import cache
 from html.entities import codepoint2name
 
-from ._data import load
+from . import _native
 
 
 def character(value):
@@ -21,23 +19,15 @@ def character(value):
 
 
 def unicode_name(char: str | int, default: str | None = None) -> str | None:
-    char = character(char)
-    return ud.name(char, None) or load("names").get(char, default)
-
-
-@cache
-def _reverse_names():
-    return {name: char for char, name in load("names").items()}
+    name = _native._name(ord(character(char)))
+    return default if name is None else name
 
 
 def unicode_lookup(name: str) -> str:
-    upper = name.upper()
-    try:
-        return ud.lookup(upper)
-    except KeyError:
-        if upper in _reverse_names():
-            return _reverse_names()[upper]
-        raise
+    char = _native._lookup(str.upper(name))
+    if char is None:
+        raise KeyError(name)
+    return char
 
 
 def to_codepoints(txt: str) -> list[str]:

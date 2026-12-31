@@ -6,9 +6,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
+from . import _native
 from ._conversions import normalize_digits, strip_diacritics, to_fullwidth, to_halfwidth
 from ._emoji import remove_emoji
-from ._properties import _fields
 
 _QUOTES = str.maketrans({**dict.fromkeys("‘’‚‛‹›「」『』", "'"), **dict.fromkeys("“”„‟«»", '"')})
 _DASHES = str.maketrans(dict.fromkeys("‐‑‒–—―−﹘﹣－", "-"))
@@ -102,7 +102,7 @@ def remove_categories(txt: str, categories: str | Iterable[str]) -> str:
     remove = {
         ord(c): None
         for c in set(txt)
-        if (category := _fields(c)[2]) in codes or category[0] in codes
+        if (category := _native._field(ord(c), 2)) in codes or category[0] in codes
     }
     return str.translate(txt, remove)
 

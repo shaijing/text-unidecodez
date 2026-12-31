@@ -1,62 +1,53 @@
 """Selective conversions that leave unrelated Unicode characters untouched."""
 
-import re
 import unicodedata as ud
-from functools import cache
 
-from ._data import load
-
-
-@cache
-def _table(name):
-    return str.maketrans(load("translations")[name])
+from . import _native
 
 
 def to_halfwidth(txt: str) -> str:
-    return str.translate(txt, _table("half"))
+    return _native._translate(txt, "half")
 
 
 def to_fullwidth(txt: str) -> str:
-    kana = load("translations")["kana"]
-    txt = re.sub(r"[ｦ-ﾝ][ﾞﾟ]", lambda m: kana.get(m[0], m[0]), txt)
-    return txt.translate(_table("full"))
+    return _native._translate(txt, "full")
 
 
 def normalize_digits(txt: str) -> str:
     """Convert decimal digits, retaining numeric symbols such as fractions."""
-    return str.translate(txt, _table("digits"))
+    return _native._translate(txt, "digits")
 
 
 def normalize_fractions(txt: str) -> str:
-    return str.translate(txt, _table("fraction")).replace("⁄", "/")
+    return _native._translate(txt, "fraction")
 
 
 def normalize_superscripts(txt: str) -> str:
-    return str.translate(txt, _table("super"))
+    return _native._translate(txt, "super")
 
 
 def normalize_subscripts(txt: str) -> str:
-    return str.translate(txt, _table("sub"))
+    return _native._translate(txt, "sub")
 
 
 def normalize_math(txt: str) -> str:
-    return str.translate(txt, _table("font"))
+    return _native._translate(txt, "font")
 
 
 def normalize_circled(txt: str) -> str:
-    return str.translate(txt, _table("circle"))
+    return _native._translate(txt, "circle")
 
 
 def normalize_roman(txt: str) -> str:
-    return str.translate(txt, _table("roman"))
+    return _native._translate(txt, "roman")
 
 
 def expand_ligatures(txt: str) -> str:
-    return str.translate(txt, _table("ligatures"))
+    return _native._translate(txt, "ligatures")
 
 
 def normalize_units(txt: str) -> str:
-    return str.translate(txt, _table("square"))
+    return _native._translate(txt, "square")
 
 
 def strip_diacritics(txt: str) -> str:

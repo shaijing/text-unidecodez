@@ -1,14 +1,14 @@
 """Generate the read-only emoji trie from Unicode Emoji 18.0 test data."""
 
 import argparse
-import gzip
-import json
 import re
 import unicodedata
 from hashlib import sha256
 from pathlib import Path
 from struct import pack
 from urllib.request import urlopen
+
+from pack_tables import pack_rows
 
 SOURCE = "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt"
 DIGEST = "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a"
@@ -71,7 +71,8 @@ if __name__ == "__main__":
     canonical = {}
     for points, token in entries(raw):
         canonical.setdefault(token.decode("ascii"), "".join(map(chr, points)))
-    reverse = TARGET.parents[2] / "python/text_unidecodez/data/shortcodes.json.gz"
+    reverse = TARGET.with_name("shortcodes.bin")
+    index = pack_rows(sorted(canonical.items()))
     if args.check:
         from text_unidecodez import (
             count_emoji,
@@ -83,7 +84,7 @@ if __name__ == "__main__":
             unidecode,
         )
 
-        if json.loads(gzip.decompress(reverse.read_bytes())) != canonical:
+        if reverse.read_bytes() != index:
             raise SystemExit("reverse emoji index is outdated")
         for token, glyph in canonical.items():
             if emojize(token) != glyph:
@@ -108,7 +109,4 @@ if __name__ == "__main__":
         print(f"Verified {count} Unicode emoji sequences")
     else:
         TARGET.write_bytes(data)
-        reverse.parent.mkdir(parents=True, exist_ok=True)
-        reverse.write_bytes(
-            gzip.compress(json.dumps(canonical, ensure_ascii=False).encode(), mtime=0)
-        )
+        reverse.write_bytes(index)

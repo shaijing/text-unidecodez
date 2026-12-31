@@ -1,22 +1,11 @@
 """Operations on complete Unicode emoji sequences."""
 
-import re
-
 from . import _native
-from ._data import load
-
-_TOKEN = re.compile(r":[a-z0-9_]+:")
-_TONES = dict.fromkeys(range(0x1F3FB, 0x1F400))
 
 
 def emojize(txt: str) -> str:
-    """Decode a known shortcode to its fully-qualified form. Keep unknown codes."""
-    if not isinstance(txt, str):
-        raise TypeError("expected a str")
-    if ":" not in txt:
-        return txt
-    names = load("shortcodes")
-    return _TOKEN.sub(lambda match: names.get(match[0], match[0]), txt)
+    """Decode known shortcodes to fully-qualified emoji and keep unknown codes."""
+    return _native._translate(txt, "emojize")
 
 
 def extract_emoji(txt: str) -> list[str]:
@@ -37,4 +26,4 @@ def remove_emoji(txt: str) -> str:
 
 def strip_emoji_modifiers(txt: str) -> str:
     """Remove skin tone modifiers without removing joiners or selectors."""
-    return str.translate(txt, _TONES)
+    return _native._translate(txt, "strip_modifiers")

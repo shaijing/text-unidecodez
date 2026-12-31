@@ -9,6 +9,14 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(z.to_fullwidth("ABC123 ｶﾞﾊﾟ"), "ＡＢＣ１２３　ガパ")
         self.assertEqual(z.to_halfwidth("ＡⅣ½①"), "AⅣ½①")
 
+    def test_native_translation_boundaries(self):
+        self.assertEqual(z.to_fullwidth("ABC ｶﾞ🦊"), "ＡＢＣ　ガ🦊")
+        self.assertEqual(z.normalize_fractions("1⁄2"), "1/2")
+        self.assertEqual(z.normalize_digits("١٢٣𠀀４５\ud800\0" * 2048), "123𠀀45\ud800\0" * 2048)
+        self.assertEqual(z.strip_emoji_modifiers("🏻🏿"), "")
+        with self.assertRaises(TypeError):
+            z.normalize_digits(b"12")
+
     def test_selective(self):
         for fn, value, expected in (
             (z.normalize_digits, "١٢٣४５½", "12345½"),
@@ -35,6 +43,20 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(z.unicode_name("\ud800", "none"), "none")
         with self.assertRaises(KeyError):
             z.unicode_lookup("INVALID NAME")
+
+    def test_algorithmic_names(self):
+        self.assertEqual(z.unicode_name(0x3D000), "SMALL SEAL CHARACTER-3D000")
+        self.assertEqual(z.unicode_lookup("cjk unified ideograph-4e00"), "一")
+        self.assertIsNone(z.unicode_name(0x10FFFF))
+        for name in (
+            "CJK UNIFIED IDEOGRAPH-",
+            "CJK UNIFIED IDEOGRAPH-004E00",
+            "TANGUT IDEOGRAPH-4E00",
+            "SMALL SEAL CHARACTER-3FC40",
+            "A\x00",
+        ):
+            with self.assertRaises(KeyError):
+                z.unicode_lookup(name)
 
     def test_encoding(self):
         text = "中\n🙂\0é\ud800\\u1234"

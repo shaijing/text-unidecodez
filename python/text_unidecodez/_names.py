@@ -1,6 +1,6 @@
-"""Localized CLDR short names. Only load the requested locale and any fallback."""
+"""Localized CLDR short names. The embedded index falls back to English."""
 
-from ._data import load
+from . import _native
 from ._emoji import is_emoji
 from ._encoding import unicode_name
 
@@ -11,15 +11,14 @@ def _locale(lang):
     parts = lang.lower().replace("_", "-").split("-")
     language = parts[0]
     if language == "zh" and set(parts) & {"hant", "tw", "hk", "mo"}:
-        return "zh_Hant"
+        return "zh-Hant"
     if language not in NAME_LANGUAGES:
         raise ValueError(f"unsupported language {lang!r}")
     return language
 
 
 def _localized(glyph, lang):
-    key = glyph.replace("\ufe0f", "")
-    return load("labels_" + _locale(lang)).get(key) or load("labels_en").get(key)
+    return _native._label(glyph, NAME_LANGUAGES.index(_locale(lang)))
 
 
 def emoji_name(glyph: str, lang: str = "en") -> str:

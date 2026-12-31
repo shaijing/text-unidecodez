@@ -2,7 +2,11 @@ const pyz = @import("python.zig");
 const api = @import("text_unidecodez").PythonApi(pyz);
 
 const native = pyz.Module("text_unidecodez._native", &.{
-    pyz.positional("_property_id", 1, api.propertyId),
+    pyz.positional("_field", 2, api.field),
+    pyz.positional("_name", 1, api.name),
+    pyz.positional("_lookup", 1, api.lookupName),
+    pyz.positional("_label", 2, api.label),
+    pyz.positional("_translate", 2, api.translate),
     pyz.positional("_scan", 2, api.scan),
     pyz.positional("_slugify", 4, api.slugify),
     pyz.positional("_parallel", 6, api.parallel),

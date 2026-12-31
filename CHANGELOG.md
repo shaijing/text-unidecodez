@@ -1,5 +1,9 @@
 # Implementation milestones
 
+## Unreleased
+
+Moved Unicode tables from compressed Python resources into the Zig extension. Character name lookup now uses the canonical Unicode 18.0 names on every supported interpreter. Python-specific aliases and named sequences are no longer accepted.
+
 ## 2.0.0
 
 Added reusable `TextProcessor` pipelines with ordered batches, lazy iteration and optional language profiles. Added Mandarin pinyin, kana and Hangul romanization, Russian transliteration, Greek letter names and currency codes.

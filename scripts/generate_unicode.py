@@ -13,8 +13,10 @@ from urllib.request import urlopen
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from pack_tables import pack_rows
+
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "python/text_unidecodez/data"
+DATA = ROOT / "src/unicode"
 UCD = "https://www.unicode.org/Public/18.0.0/ucd/"
 CLDR = "https://unicode.org/Public/cldr/49.1/core.zip"
 FILES = {
@@ -29,7 +31,6 @@ FILES = {
     "Blocks.txt": "a58f8d322f3c5e254f9f97b1cbf76a454a7e02de6ac35619a5e4f27aaabfd553",
     "Scripts.txt": "0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a",
     "UnicodeData.txt": "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950",
-    "DerivedAge.txt": "58b04334e3a31f9612694bbc3f6bff4a302b7d424565bca9c47e30aa74f8dbac",
     "extracted/DerivedName.txt": "ac6cf808ea4ee29323031d5ba9449de13da51398a3f5ce401546d8fceb976df7",
 }
 
@@ -57,12 +58,7 @@ def records(cache, path):
             yield int(ends[0], 16), int(ends[-1], 16), values
 
 
-def save(name, data):
-    blob = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-    (DATA / (name + ".json.gz")).write_bytes(gzip.compress(blob, mtime=0))
-
-
-def translations(cache):
+def translation_maps(cache):
     tables = defaultdict(dict)
     for line in read(cache, "UnicodeData.txt").decode().splitlines():
         cp, name, _, _, _, decomposition, decimal, *_ = line.split(";")
@@ -90,21 +86,75 @@ def translations(cache):
             pair = "".join(tables["half"][c] for c in parts)
             tables["half"][ch] = pair
             tables["kana"][pair] = ch
-    save("translations", tables)
+    tables["fraction"]["⁄"] = "/"
+    return tables
+
+
+def translations(cache):
+    tables = translation_maps(cache)
+    # Order matches Transform in tables.zig. Each kind has a directory of
+    # 256-code-point pages, ending with a dedicated page for voiced kana.
+    kinds = (
+        "half",
+        "full",
+        "digits",
+        "fraction",
+        "super",
+        "sub",
+        "font",
+        "circle",
+        "roman",
+        "ligatures",
+        "square",
+    )
+    pages = {}
+    pool = bytearray(b"\0")
+    offsets = {}
+    for i, kind in enumerate(kinds):
+        for text, value in tables[kind].items():
+            cp = ord(text)
+            if cp >= 0x20000:
+                raise ValueError("increase the translation directory size")
+            page = i * 513 + (cp >> 8)
+            if page not in pages:
+                pages[page] = [0] * 256
+            if value not in offsets:
+                offsets[value] = len(pool)
+                encoded = value.encode()
+                pool.extend(bytes([len(encoded), len(value)]) + encoded)
+            pages[page][cp & 255] = offsets[value]
+
+    voiced = [0] * 256
+    for (base, mark), value in tables["kana"].items():
+        key = (ord(base) - 0xFF66) * 2 + ord(mark) - 0xFF9E
+        encoded = value.encode()
+        voiced[key] = len(pool)
+        pool.extend(bytes([len(encoded), len(value)]) + encoded)
+    pages[kinds.index("full") * 513 + 512] = voiced
+    directory = bytearray(len(kinds) * 513)
+    data = bytearray()
+    for i, (page, indexes) in enumerate(pages.items(), start=1):
+        directory[page] = i
+        data.extend(pack("<256H", *indexes))
+    header = pack("<II", 8 + len(directory), 8 + len(directory) + len(data))
+    (DATA / "translations.bin").write_bytes(header + directory + data + pool)
 
 
 def names(cache):
-    # Python 3.13 ships UCD 15.1 and omits algorithmic Tangut names.
-    extra = set()
-    for first, last, (version,) in records(cache, "DerivedAge.txt"):
-        if int(version.split(".")[0]) >= 16:
-            extra.update(range(first, last + 1))
-    mapping = {}
+    # Keep algorithmic names as ranges. Column 3 is a permutation of row
+    # indices sorted by name, allowing reverse lookup without a second pool.
+    entries = []
     for first, last, (name,) in records(cache, "extracted/DerivedName.txt"):
-        for cp in range(first, last + 1):
-            if cp in extra or name == "TANGUT IDEOGRAPH-*":
-                mapping[chr(cp)] = name.replace("*", f"{cp:04X}")
-    save("names", mapping)
+        if name.endswith("*"):
+            entries.append((first, name[:-1], last))
+        elif first == last:
+            entries.append((first, name, 0))
+        else:
+            raise ValueError(f"unexpected name range {name}")
+    entries.sort()
+    reverse = sorted(range(len(entries)), key=lambda i: entries[i][1])
+    rows = [(*row, index) for row, index in zip(entries, reverse, strict=True)]
+    (DATA / "names.bin").write_bytes(pack_rows(rows))
 
 
 GCB = (
@@ -177,34 +227,29 @@ def properties(cache):
             result.extend(pack("<IHBB", start, *item))
             last = item
     (ROOT / "src/unicode/properties.bin").write_bytes(result)
-    save("properties", list(labels))
+    (DATA / "fields.bin").write_bytes(pack_rows(list(labels)))
+
+
+LOCALES = ("en", "zh", "zh_Hant", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar", "hi")
+
+
+def annotations(cldr, locale):
+    names = {}
+    for folder in ("annotations", "annotationsDerived"):
+        root = ET.fromstring(cldr.read(f"common/{folder}/{locale}.xml"))
+        for node in root.iter("annotation"):
+            if node.get("type") == "tts" and node.text not in (None, "↑↑↑", "∅∅∅"):
+                names[node.attrib["cp"].replace("\ufe0f", "")] = node.text
+    return names
 
 
 def languages(cache):
-    cldr = ZipFile(BytesIO(read(cache, CLDR)))
-    (ROOT / "src/unicode/CLDR-LICENSE.txt").write_bytes(cldr.read("LICENSE"))
-    for locale in [
-        "en",
-        "zh",
-        "zh_Hant",
-        "ja",
-        "ko",
-        "fr",
-        "de",
-        "es",
-        "it",
-        "pt",
-        "ru",
-        "ar",
-        "hi",
-    ]:
-        names = {}
-        for folder in ("annotations", "annotationsDerived"):
-            root = ET.fromstring(cldr.read(f"common/{folder}/{locale}.xml"))
-            for node in root.iter("annotation"):
-                if node.get("type") == "tts" and node.text not in (None, "↑↑↑", "∅∅∅"):
-                    names[node.attrib["cp"].replace("\ufe0f", "")] = node.text
-        save("labels_" + locale, names)
+    with ZipFile(BytesIO(read(cache, CLDR))) as cldr:
+        (DATA / "CLDR-LICENSE.txt").write_bytes(cldr.read("LICENSE"))
+        locales = [annotations(cldr, lang) for lang in LOCALES]
+    keys = sorted(set().union(*locales))
+    rows = [(key, *(names.get(key, "") for names in locales)) for key in keys]
+    (DATA / "labels.bin").write_bytes(pack_rows(rows))
 
     unihan = ZipFile(BytesIO(read(cache, "Unihan.zip")))
     mandarin = {}
@@ -244,11 +289,18 @@ def verify(cache):
     from text_unidecodez import (
         NAME_LANGUAGES,
         TextProcessor,
-        emoji_name,
+        _native,
         unicode_lookup,
         unicode_name,
     )
-    from text_unidecodez._data import load
+
+    count = 0
+    for kind, mappings in translation_maps(cache).items():
+        for text, expected in mappings.items():
+            if _native._translate(text, "full" if kind == "kana" else kind) != expected:
+                raise SystemExit(f"incorrect {kind} conversion for {text!r}")
+            count += 1
+    print(f"Verified {count} selective conversions")
 
     count = 0
     for first, last, (name,) in records(cache, "extracted/DerivedName.txt"):
@@ -279,19 +331,22 @@ def verify(cache):
             count += 1
     print(f"Verified {count} Mandarin readings with and without tones")
 
-    canonical = load("shortcodes")
-    for language in NAME_LANGUAGES:
-        names = load("labels_" + language.replace("-", "_"))
-        for glyph in canonical.values():
-            if emoji_name(glyph, language) != names.get(glyph.replace("\ufe0f", "")):
-                raise SystemExit(f"missing localized name for {glyph} in {language}")
-    print(f"Verified {len(canonical)} emoji names in {len(NAME_LANGUAGES)} locales")
+    count = 0
+    with ZipFile(BytesIO(read(cache, CLDR))) as cldr:
+        for i, language in enumerate(NAME_LANGUAGES):
+            for glyph, expected in annotations(cldr, language.replace("-", "_")).items():
+                if _native._label(glyph, i) != expected:
+                    raise SystemExit(f"incorrect label for {glyph} in {language}")
+                count += 1
+    print(f"Verified {count} labels in {len(NAME_LANGUAGES)} locales")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, default=ROOT / ".zig-cache/unicode")
-    parser.add_argument("--check", action="store_true", help="check installed names and readings")
+    parser.add_argument(
+        "--check", action="store_true", help="check installed conversions, names and readings"
+    )
     args = parser.parse_args()
     cache = args.cache
     cache.mkdir(exist_ok=True, parents=True)

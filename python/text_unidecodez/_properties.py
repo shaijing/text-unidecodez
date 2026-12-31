@@ -1,36 +1,31 @@
 """Script, block, general category and East Asian width from Unicode 18.0."""
 
 from . import _native
-from ._data import load
 from ._emoji import is_emoji
 from ._encoding import character, unicode_name
 
 UNICODE_VERSION = "18.0.0"
 
 
-def _fields(c):
-    return load("properties")[_native._property_id(ord(c))]
-
-
 def unicode_script(char: str | int) -> str:
-    return _fields(character(char))[0]
+    return _native._field(ord(character(char)), 0)
 
 
 def unicode_block(char: str | int) -> str:
-    return _fields(character(char))[1]
+    return _native._field(ord(character(char)), 1)
 
 
 def unicode_info(char: str | int) -> dict[str, str | int | bool | None]:
     c = character(char)
-    script, block, category, width = _fields(c)
+    cp = ord(c)
     return {
         "character": c,
         "codepoint": f"U+{ord(c):04X}",
         "name": unicode_name(c),
-        "category": category,
-        "script": script,
-        "block": block,
-        "east_asian_width": width,
+        "category": _native._field(cp, 2),
+        "script": _native._field(cp, 0),
+        "block": _native._field(cp, 1),
+        "east_asian_width": _native._field(cp, 3),
         "utf8_length": len(c.encode("utf8", "surrogatepass")),
         "utf16_length": 1 + (ord(c) > 0xFFFF),
         "is_emoji": is_emoji(c),
