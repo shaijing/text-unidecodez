@@ -3,14 +3,26 @@
 `text-unidecodez` is a Unicode-to-ASCII transliteration library written in Zig and available as a CPython extension. The Python function `unidecode(txt)` takes a `str` and returns a `str`.
 
 ```python
-from text_unidecodez import unidecode
+from text_unidecodez import unidecode, unidecode_batch
 
 assert unidecode("北京") == "Bei Jing "
 assert unidecode(txt="Москва") == "Moskva"
 assert unidecode("café😀") == "cafe"
+assert unidecode_batch(["北京", "café", "😀"]) == ["Bei Jing ", "cafe", ""]
 ```
 
 The function processes one code point at a time and preserves trailing spaces and placeholders in the mapping table. It keeps U+0000 unchanged and skips code points above U+FFFF. This behavior matches `text-unidecode` 1.3.
+
+## Batch conversion
+
+`unidecode_batch(texts: Iterable[str]) -> list[str]` preserves input order and produces one result per string, including empty results. It preallocates the result list for built-in lists and tuples. It consumes generators one item at a time and stops at the first error. A bare string or a non-string item raises `TypeError`.
+
+```python
+from text_unidecodez import unidecode_batch
+
+names = (name.strip() for name in ["  Москва", "München  "])
+assert unidecode_batch(texts=names) == ["Moskva", "Munchen"]
+```
 
 ## Build and test
 
@@ -27,11 +39,17 @@ By default, `zig build` uses `.venv/bin/python` to build the extension in place.
 
 The test suite uses `text-unidecode` as a development dependency to compare results across all Unicode code points. The installed wheel has no runtime dependency on it.
 
+## Performance
+
+The Zig core computes the output size before allocating the result. The Python extension reuses plain ASCII strings and CPython's cached single-character ASCII results. When the interpreter does not expose an ASCII flag, the extension scans the ASCII prefix with SIMD on supported targets and handles the remaining code units individually.
+
+Run `uv run benchmarks/benchmark.py` to measure median call time and peak Python allocations on your machine. The benchmark compares batch conversion with a list comprehension on the same inputs.
+
 ## Implementation
 
 - `src/root.zig` builds the mapping index at compile time and exposes `replacement(codepoint)` and `unidecode(allocator, text)`. The latter accepts UTF-8 input. The caller must free the returned slice.
 - `src/python.zig` handles CPython module registration, argument parsing, and string access. On CPython 3.13, it implements the Unicode macros in Zig for little-endian platforms with a 4-byte Unicode state field. The build reads field offsets and struct sizes from `Python.h`. Other 3.13 layouts use a UCS-4 copy. On CPython 3.14 and later, the extension accesses string buffers directly through functions exported by the interpreter.
-- `src/main.zig` registers `text_unidecodez._native.unidecode`. The Python package lives in `python/text_unidecodez/`.
+- `src/main.zig` registers `unidecode` and `unidecode_batch` in `text_unidecodez._native`. The Python package lives in `python/text_unidecodez/`.
 
 ## Data source
 

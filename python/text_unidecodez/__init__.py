@@ -1,8 +1,8 @@
 """Unicode to ASCII transliteration."""
 
-from ._native import unidecode
+from ._native import unidecode, unidecode_batch
 
-__all__ = ["unidecode"]
+__all__ = ["unidecode", "unidecode_batch"]
 
 
 def main() -> None:

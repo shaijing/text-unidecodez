@@ -21,12 +21,14 @@ pub fn build(b: *std.Build) void {
         \\print(s.get_path('platinclude'))
         \\print(s.get_config_var('EXT_SUFFIX'))
         \\print(int(bool(s.get_config_var('Py_GIL_DISABLED'))))
+        \\print(sys.executable)
     });
     var lines = std.mem.tokenizeAny(u8, config, "\r\n");
     const include = lines.next().?;
     const platinclude = lines.next().?;
     const filename = b.fmt("_native{s}", .{lines.next().?});
     const free_threaded = std.mem.eql(u8, lines.next().?, "1");
+    const executable = lines.next().?;
 
     // Let the interpreter headers supply the ABI-specific module initializer.
     const header = b.addWriteFiles().add("py.h",
@@ -76,9 +78,13 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.step("test", "Run Zig and Python tests");
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = core })).step);
-    const integration = b.addSystemCommand(&.{python});
-    integration.step.dependOn(&inplace.step);
-    integration.setEnvironmentVariable("PYTHONPATH", "python");
-    integration.addArgs(&.{ "-m", "unittest", "discover", "-s", "tests" });
+    // Keep debug test builds separate from the optimized editable install.
+    const staging = b.addWriteFiles();
+    _ = staging.addCopyFile(b.path("python/text_unidecodez/__init__.py"), "text_unidecodez/__init__.py");
+    _ = staging.addCopyFile(lib.getEmittedBin(), b.pathJoin(&.{ "text_unidecodez", filename }));
+    const integration = b.addSystemCommand(&.{executable});
+    integration.setCwd(staging.getDirectory());
+    integration.addArgs(&.{ "-B", "-m", "unittest", "discover", "-s" });
+    integration.addDirectoryArg(b.path("tests"));
     tests.dependOn(&integration.step);
 }

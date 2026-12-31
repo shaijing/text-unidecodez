@@ -31,17 +31,63 @@ pub fn replacement(codepoint: u32) []const u8 {
     return data[offsets[i] .. offsets[i + 1] - 1];
 }
 
-/// Transliterate UTF-8 text. The caller owns the returned slice.
-pub fn unidecode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
-    const view = try std.unicode.Utf8View.init(text);
-    var it = view.iterator();
-    var output: std.ArrayList(u8) = .empty;
-    errdefer output.deinit(allocator);
-    try output.ensureTotalCapacity(allocator, text.len);
-    while (it.nextCodepoint()) |cp| {
-        try output.appendSlice(allocator, replacement(cp));
+/// Count leading ASCII code units in UTF-8 or CPython's 1/2/4-byte strings.
+pub fn asciiPrefix(units: anytype) usize {
+    const T = std.meta.Elem(@TypeOf(units));
+    var i: usize = 0;
+    if (std.simd.suggestVectorLength(T)) |width| {
+        const Vec = @Vector(width, T);
+        while (units.len - i >= width) : (i += width) {
+            const block: Vec = units[i..][0..width].*;
+            if (@reduce(.Or, block >= @as(Vec, @splat(128)))) break;
+        }
     }
-    return output.toOwnedSlice(allocator);
+    while (i < units.len and units[i] < 128) i += 1;
+    return i;
+}
+
+/// Transliterate UTF-8 text with one exact-sized allocation owned by the caller.
+pub fn unidecode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+    const first = asciiPrefix(text);
+    if (first == text.len) return allocator.dupe(u8, text);
+    const view = try std.unicode.Utf8View.init(text[first..]);
+    var size = first;
+    var it = view.iterator();
+    while (it.nextCodepoint()) |cp| {
+        size = try std.math.add(usize, size, replacement(cp).len);
+    }
+    const output = try allocator.alloc(u8, size);
+    @memcpy(output[0..first], text[0..first]);
+    var pos = first;
+    it = view.iterator();
+    while (it.nextCodepoint()) |cp| {
+        const part = replacement(cp);
+        @memcpy(output[pos..][0..part.len], part);
+        pos += part.len;
+    }
+    return output;
+}
+
+test "ASCII prefix across vector boundaries and unaligned slices" {
+    inline for (.{ u8, u16, u32 }) |T| {
+        var buffer: [139]T = @splat('x');
+        const units = buffer[1..];
+        for (0..units.len) |i| {
+            try std.testing.expectEqual(i, asciiPrefix(units[0..i]));
+            units[i] = 128;
+            try std.testing.expectEqual(i, asciiPrefix(units[0..]));
+            units[i] = 0;
+        }
+    }
+}
+
+test "allocate exactly the result length for expansion and contraction" {
+    inline for (.{ "abc", "北京", "😀😀😀x", "abc\x00😀" }, .{ "abc", "Bei Jing ", "x", "abc\x00" }) |input, expected| {
+        var buffer: [expected.len]u8 = undefined;
+        var fixed = std.heap.FixedBufferAllocator.init(&buffer);
+        const actual = try unidecode(fixed.allocator(), input);
+        try std.testing.expectEqualStrings(expected, actual);
+    }
 }
 
 test "UTF-8, embedded NUL, and supplementary characters" {

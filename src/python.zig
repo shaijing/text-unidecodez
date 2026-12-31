@@ -30,16 +30,96 @@ pub fn declareGilNotUsed(module: Object) bool {
 
 pub const decref = py.Py_DecRef;
 
-pub fn keywords(name: [:0]const u8, callback: py.PyCFunctionWithKeywords, doc: [:0]const u8) py.PyMethodDef {
-    return .{ .ml_name = name, .ml_meth = @ptrCast(callback), .ml_flags = py.METH_VARARGS | py.METH_KEYWORDS, .ml_doc = doc };
+pub fn typeError(message: [:0]const u8) Object {
+    py.PyErr_SetString(py.PyExc_TypeError, message);
+    return null;
 }
 
-/// Parse one required str argument and return a borrowed reference.
-pub fn stringArg(args: Object, kwargs: Object, comptime function: [:0]const u8, comptime name: [:0]const u8) Object {
-    const names = [_][*c]u8{ @constCast(name.ptr), null };
-    var value: Object = null;
-    if (py.PyArg_ParseTupleAndKeywords(args, kwargs, "U:" ++ function, &names, &value) == 0) return null;
-    return value;
+/// Register a one-argument function without allocating an argument tuple or dict.
+pub fn singleArgMethod(
+    comptime name: [:0]const u8,
+    comptime param: [:0]const u8,
+    comptime callback: fn (Object) Object,
+    comptime doc: [:0]const u8,
+) py.PyMethodDef {
+    const Wrapper = struct {
+        fn call(_: Object, args: [*c]const Object, nargs: Count, names: Object) callconv(.c) Object {
+            const nkeys = if (names == null) 0 else py.PyTuple_Size(names);
+            if (nargs == 1 and nkeys == 0) return callback(args[0]);
+            if (nargs == 0 and nkeys == 1 and py.PyUnicode_EqualToUTF8(py.PyTuple_GetItem(names, 0), param) == 1)
+                return callback(args[0]);
+            return typeError(name ++ "() requires exactly one argument: " ++ param);
+        }
+    };
+    const method: py.PyCFunctionFastWithKeywords = Wrapper.call;
+    return .{
+        .ml_name = name,
+        .ml_meth = @ptrCast(method),
+        .ml_flags = py.METH_FASTCALL | py.METH_KEYWORDS,
+        .ml_doc = name ++ "($module, /, " ++ param ++ ")\n--\n\n" ++ doc,
+    };
+}
+
+// Pin mutable heap types on free-threaded builds. Check actual types rather
+// than __class__, since Unicode.init reads CPython's native storage.
+fn objectType(obj: Object) [*c]py.PyTypeObject {
+    return if (free_threaded) @ptrCast(py.PyObject_Type(obj)) else py.Py_TYPE(obj);
+}
+
+pub fn isString(obj: Object) bool {
+    const cls = objectType(obj);
+    defer if (free_threaded) decref(@ptrCast(cls));
+    return cls == &py.PyUnicode_Type or py.PyType_IsSubtype(cls, &py.PyUnicode_Type) != 0;
+}
+
+/// The callback borrows its argument and returns a new reference.
+/// Preallocate for exact builtins. Iterate subclasses and generators normally.
+pub fn mapToList(items: Object, comptime callback: fn (Object) Object) Object {
+    const cls = objectType(items);
+    defer if (free_threaded) decref(@ptrCast(cls));
+    if (cls == &py.PyList_Type) return mapSequence(items, true, callback);
+    if (cls == &py.PyTuple_Type) return mapSequence(items, false, callback);
+
+    const iter = py.PyObject_GetIter(items);
+    if (iter == null) return null;
+    defer decref(iter);
+    const result = py.PyList_New(0);
+    if (result == null) return null;
+    while (true) {
+        const item = py.PyIter_Next(iter);
+        if (item == null) {
+            if (py.PyErr_Occurred() == null) return result;
+            break;
+        }
+        defer decref(item);
+        const value = callback(item);
+        if (value == null) break;
+        defer decref(value);
+        if (py.PyList_Append(result, value) < 0) break;
+    }
+    decref(result);
+    return null;
+}
+
+fn mapSequence(items: Object, comptime is_list: bool, comptime callback: fn (Object) Object) Object {
+    const count = py.PySequence_Size(items);
+    if (count < 0) return null;
+    const result = py.PyList_New(count);
+    if (result == null) return null;
+    var i: Count = 0;
+    while (i < count) : (i += 1) {
+        // Pin list elements across the callback. Tuple elements cannot change.
+        const item = if (is_list) py.PyList_GetItemRef(items, i) else py.PyTuple_GetItem(items, i);
+        if (item == null) break;
+        defer if (is_list) decref(item);
+        const value = callback(item);
+        if (value == null) break;
+        // Equivalent to PyList_SET_ITEM for a fresh, unpublished list.
+        const list: *py.PyListObject = @ptrCast(result);
+        list.ob_item[@intCast(i)] = value;
+    } else return result;
+    decref(result);
+    return null;
 }
 
 // In CPython 3.13 these accessors are macros over C bitfields. Only use
@@ -113,6 +193,7 @@ pub const Unicode = union(enum) {
 };
 
 pub const stringFromObject = py.PyUnicode_FromObject;
+pub const stringFromOrdinal = py.PyUnicode_FromOrdinal;
 
 pub const AsciiString = struct {
     object: Object,
