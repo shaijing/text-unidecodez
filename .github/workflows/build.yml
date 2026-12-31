@@ -34,6 +34,8 @@ jobs:
           cache-key: ${{ matrix.python }}
       - name: Install CPython
         run: uv python install "${{ matrix.python }}"
+      - name: Test the standalone build backend
+        run: uv run --no-project --isolated --python "${{ matrix.python }}" --with ./backend python -m unittest discover -s backend/tests
       - name: Test Zig
         run: zig test src/root.zig
       - name: Build the source distribution and wheel

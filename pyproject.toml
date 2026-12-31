@@ -29,18 +29,35 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+build-backend = "zigbuild_python"
+backend-path = ["backend"]
+requires = [
+    "packaging>=24.2",
+    "pyproject-metadata>=0.12,<0.13",
+    "wheel>=0.46,<0.49",
+    "tomli>=2; python_version < '3.11'",
+]
 
-[tool.setuptools.packages.find]
-where = ["python"]
-include = ["text_unidecodez"]
+[tool.zigbuild]
+module-name = "text_unidecodez._native"
+python-source = "python"
+sdist-include = [
+    "CHANGELOG.md",
+    "backend/README.md",
+    "backend/pyproject.toml",
+    "backend/tests/*.py",
+    "docs/*.md",
+    "scripts/*.py",
+    "tests/*.py",
+    "tests/data/*.json.gz",
+    "benchmarks/*.py",
+    "benchmarks/RESULTS.md",
+]
 
 [tool.uv]
 cache-keys = [
     { file = "pyproject.toml" },
-    { file = "setup.py" },
-    { file = "MANIFEST.in" },
+    { file = "backend/zigbuild_python/*.py" },
     { file = "build.zig*" },
     { file = "src/**/*" },
 ]

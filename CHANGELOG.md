@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Replaced setuptools with the in-tree [zigbuild-python backend](backend/README.md). Use `uv build --wheel -Ctarget=...` to build a wheel for one target. Native editable installs and source archives use the same backend.
+
 Lowered the minimum supported CPython version to 3.10. No additional runtime dependencies are required.
 
 Grouped Python helpers into `emoji`, `unicode`, `normalize` and `clean`. Use `romanize` for language profiles and `Transliterator` for buffers, lookups and offsets. Character overrides and phrases now share the `dictionary` argument. Both processors expose `iter`, `batch` and `batches`. See the [migration table](docs/migration.md) for removed entry points.

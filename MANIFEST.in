@@ -1,4 +1,0 @@
-include build.zig build.zig.zon CHANGELOG.md
-recursive-include src *.zig *.bin *LICENSE.txt
-include tests/*.py tests/data/*.json.gz benchmarks/*.py benchmarks/RESULTS.md scripts/*.py
-recursive-include docs *.md
