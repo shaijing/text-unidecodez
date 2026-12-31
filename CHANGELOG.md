@@ -1,16 +1,18 @@
 # Implementation milestones
 
-## Unreleased
+## 2.0.1
 
 Switched to [ZigForge](https://github.com/shaijing/zigforge), pinned to a Git commit in `pyproject.toml`. Use `uv build --wheel -Ctarget=...` to build a wheel for one target. Native editable installs and source archives use the same backend.
+
+Version tags now trigger a GitHub Release with the tested wheels and source archive after all build jobs pass.
+
+## 2.0.0
 
 Lowered the minimum supported CPython version to 3.10. No additional runtime dependencies are required.
 
 Grouped Python helpers into `emoji`, `unicode`, `normalize` and `clean`. Use `romanize` for language profiles and `Transliterator` for buffers, lookups and offsets. Character overrides and phrases now share the `dictionary` argument. Both processors expose `iter`, `batch` and `batches`. See the [migration table](docs/migration.md) for removed entry points.
 
 Moved Unicode tables from compressed Python resources into the Zig extension. Character name lookup now uses the canonical Unicode 18.0 names on every supported interpreter. Python-specific aliases and named sequences are no longer accepted.
-
-## 2.0.0
 
 Added reusable `TextProcessor` pipelines with ordered batches, lazy iteration and optional language profiles. Added Mandarin pinyin, kana and Hangul romanization, Russian transliteration, Greek letter names and currency codes.
 

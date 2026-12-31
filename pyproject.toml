@@ -1,6 +1,6 @@
 [project]
 name = "text-unidecodez"
-version = "2.0.0"
+version = "2.0.1"
 description = "Unicode transliteration, emoji conversion and text processing in Zig for CPython"
 readme = "README.md"
 authors = [
