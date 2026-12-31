@@ -5,42 +5,43 @@ import text_unidecodez as z
 
 class LanguageTests(unittest.TestCase):
     def test_mandarin(self):
-        self.assertEqual(z.pinyin("北京"), "bei jing")
-        self.assertEqual(z.pinyin("北京女绿", tones=True), "běi jīng nǚ lǜ")
+        self.assertEqual(z.romanize("北京", "zh"), "bei jing")
+        self.assertEqual(z.romanize("北京女绿", "zh", tones=True), "běi jīng nǚ lǜ")
         self.assertEqual(
-            z.pinyin("重庆银行，音乐 女绿", separator="-"), "chong-qing-yin-hang，yin-yue nü-lü"
+            z.romanize("重庆银行，音乐 女绿", "zh", separator="-"),
+            "chong-qing-yin-hang，yin-yue nü-lü",
         )
-        self.assertEqual(z.pinyin("A北京! 😀𠀀", separator=""), "Abeijing! 😀he")
-        self.assertEqual(z.pinyin("重庆市", dictionary={"重庆市": "CQ"}), "CQ")
-        self.assertEqual(z.pinyin("北京", dictionary={"北": "N"}), "N jing")
+        self.assertEqual(z.romanize("A北京! 😀𠀀", "zh", separator=""), "Abeijing! 😀he")
+        self.assertEqual(z.romanize("重庆市", "zh", dictionary={"重庆市": "CQ"}), "CQ")
+        self.assertEqual(z.romanize("北京", "zh", dictionary={"北": "N"}), "N jing")
 
-        self.assertEqual(z.pinyin("北京人", dictionary={"京": ""}), "bei ren")
+        self.assertEqual(z.romanize("北京人", "zh", dictionary={"京": ""}), "bei ren")
 
     def test_kana(self):
-        self.assertEqual(z.kana_to_romaji("こんにちは、東京！"), "konnichiwa、東京！")
+        self.assertEqual(z.romanize("こんにちは、東京！", "ja"), "konnichiwa、東京！")
         self.assertEqual(
-            z.kana_to_romaji("キャット しんよう マッチ ﾗｰﾒﾝ"), "kyatto shin'you matchi raamen"
+            z.romanize("キャット しんよう マッチ ﾗｰﾒﾝ", "ja"), "kyatto shin'you matchi raamen"
         )
         self.assertEqual(z.romanize("コーヒー", "ja", dictionary={"コーヒー": "coffee"}), "coffee")
 
     def test_hangul(self):
         self.assertEqual(
-            z.hangul_to_roman("한글 한국어 서울 같이 신라"), "hangeul hangugeo seoul gachi silla"
+            z.romanize("한글 한국어 서울 같이 신라", "ko"), "hangeul hangugeo seoul gachi silla"
         )
-        self.assertEqual(z.hangul_to_roman("한글 🇰🇷"), "hangeul 🇰🇷")
+        self.assertEqual(z.romanize("한글 🇰🇷", "ko"), "hangeul 🇰🇷")
 
         self.assertEqual(z.romanize("한국어", "ko", dictionary={"한국": "KR"}), "KReo")
         self.assertEqual(z.romanize("한국어", "ko", dictionary={"어": "!"}), "hanguk!")
 
     def test_other_languages(self):
         self.assertEqual(z.romanize("Привет, мир!", "ru"), "Privet, mir!")
-        self.assertEqual(z.greek_letter_names("αβγ Σς"), "alpha beta gamma sigma sigma")
+        self.assertEqual(z.romanize("αβγ Σς", "el"), "alpha beta gamma sigma sigma")
         self.assertEqual(z.romanize("αβ!世界", "el", separator="➡"), "alpha➡beta!世界")
         self.assertEqual(z.romanize("北京", "ascii"), z.unidecode("北京"))
-        self.assertEqual(z.normalize_currency("€5 + ₹10"), "EUR5 + INR10")
-        self.assertEqual(z.currency_code("€"), "EUR")
+        self.assertEqual(z.normalize.currency("€5 + ₹10"), "EUR5 + INR10")
+        self.assertEqual(z.normalize.currency_code("€"), "EUR")
         with self.assertRaises(ValueError):
-            z.currency_code("?")
+            z.normalize.currency_code("?")
 
     def test_invalid_options(self):
         for opts in (
@@ -53,7 +54,7 @@ class LanguageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 z.TextProcessor(**opts)
         with self.assertRaises(TypeError):
-            z.pinyin("a", dictionary={1: "bad"})
+            z.romanize("a", "zh", dictionary={1: "bad"})
 
 
 class ProcessorTests(unittest.TestCase):

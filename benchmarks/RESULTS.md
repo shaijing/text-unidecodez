@@ -6,43 +6,43 @@ Times are medians of seven calibrated runs after warmup, including Python call o
 
 | Case | µs per call | Peak Python bytes | Speedup |
 |---|---:|---:|---:|
-| Short ASCII / Python | 0.364 | 182 | — |
-| Short ASCII / Zig | 0.019 | 0 | 19.39x |
-| Latin / Python | 0.324 | 181 | — |
-| Latin / Zig | 0.035 | 53 | 9.38x |
-| Short Chinese / Python | 0.288 | 264 | — |
-| Short Chinese / Zig | 0.032 | 58 | 8.91x |
-| Mixed / Python | 0.920 | 712 | — |
-| Mixed / Zig | 0.054 | 73 | 17.02x |
-| 64 KiB ASCII / Python | 1393.549 | 628,009 | — |
-| 64 KiB ASCII / Zig | 0.019 | 0 | 74517.28x |
-| 64 KiB ASCII + é / Python | 1455.937 | 628,010 | — |
-| 64 KiB ASCII + é / Zig | 1.912 | 65,578 | 761.40x |
-| 16,384 Chinese characters / Python | 595.754 | 210,437 | — |
-| 16,384 Chinese characters / Zig | 21.331 | 73,769 | 27.93x |
-| 16,384 mixed characters / Python | 508.393 | 159,603 | — |
-| 16,384 mixed characters / Zig | 29.057 | 22,795 | 17.50x |
-| 3,000 strings / Python | 450.190 | 137,552 | — |
-| 3,000 strings / Zig loop | 41.075 | 83,032 | 10.96x |
-| 3,000 strings / Zig batch | 32.599 | 81,000 | 13.81x |
-| 3,000 strings / lazy iterator | 32.258 | 83,136 | 13.96x |
-| 3,000 strings / chunks | 39.270 | 18,777 | — |
-| Output length | 0.936 | 136 | — |
-| Bytes | 2.706 | 5,241 | — |
-| Writable buffer | 2.694 | 136 | — |
-| Character lookup | 0.329 | 136 | — |
-| Replacement policy | 17.542 | 5,823 | — |
-| Normalization | 7.077 | 6,392 | — |
-| Offset map | 14.321 | 34,913 | — |
-| Slug | 0.674 | 158 | — |
-| Custom dictionary | 28.403 | 2,089 | — |
-| Emoji count | 16.227 | 28 | — |
-| Grapheme count | 39.945 | 28 | — |
-| Display width | 42.457 | 28 | — |
-| Script lookup | 0.117 | 60 | — |
-| Emoji name (zh) | 0.300 | 723 | — |
-| Halfwidth | 0.147 | 79 | — |
-| Mandarin with tones | 0.645 | 224 | — |
-| Text processor | 1.393 | 398 | — |
-| 64 × 65,536 characters / 1 worker | 6907.590 | 10,488,896 | — |
-| 64 × 65,536 characters / 4 workers | 3776.294 | 10,522,556 | 1.83x |
+| Short ASCII / Python | 0.348 | 182 | — |
+| Short ASCII / Zig | 0.019 | 0 | 18.47x |
+| Latin / Python | 0.311 | 181 | — |
+| Latin / Zig | 0.035 | 53 | 8.93x |
+| Short Chinese / Python | 0.273 | 264 | — |
+| Short Chinese / Zig | 0.032 | 58 | 8.66x |
+| Mixed / Python | 0.853 | 712 | — |
+| Mixed / Zig | 0.051 | 73 | 16.59x |
+| 64 KiB ASCII / Python | 1389.973 | 628,009 | — |
+| 64 KiB ASCII / Zig | 0.019 | 0 | 73582.52x |
+| 64 KiB ASCII + é / Python | 1445.549 | 628,010 | — |
+| 64 KiB ASCII + é / Zig | 1.893 | 65,578 | 763.80x |
+| 16,384 Chinese characters / Python | 555.392 | 210,437 | — |
+| 16,384 Chinese characters / Zig | 21.349 | 73,769 | 26.01x |
+| 16,384 mixed characters / Python | 484.707 | 159,603 | — |
+| 16,384 mixed characters / Zig | 26.108 | 22,795 | 18.57x |
+| 3,000 strings / Python | 425.374 | 137,552 | — |
+| 3,000 strings / Zig loop | 41.718 | 83,032 | 10.20x |
+| 3,000 strings / Zig batch | 31.589 | 81,000 | 13.47x |
+| 3,000 strings / lazy iterator | 31.440 | 83,136 | 13.53x |
+| 3,000 strings / chunks | 38.301 | 18,689 | — |
+| Output length | 0.767 | 28 | — |
+| Bytes | 2.581 | 5,153 | — |
+| Writable buffer | 2.623 | 28 | — |
+| Character lookup | 0.156 | 45 | — |
+| Replacement policy | 21.542 | 5,823 | — |
+| Normalization | 7.041 | 6,392 | — |
+| Offset map | 14.276 | 34,825 | — |
+| Slug | 0.678 | 158 | — |
+| Custom dictionary | 28.663 | 2,089 | — |
+| Emoji count | 15.998 | 28 | — |
+| Grapheme count | 39.795 | 28 | — |
+| Display width | 42.971 | 28 | — |
+| Script lookup | 0.096 | 76 | — |
+| Emoji name (zh) | 0.329 | 723 | — |
+| Halfwidth | 0.073 | 47 | — |
+| Mandarin with tones | 0.392 | 224 | — |
+| Text processor | 0.925 | 398 | — |
+| 64 × 65,536 characters / 1 worker | 6559.112 | 10,488,896 | — |
+| 64 × 65,536 characters / 4 workers | 2223.136 | 10,522,556 | 2.95x |

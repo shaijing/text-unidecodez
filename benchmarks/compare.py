@@ -66,41 +66,45 @@ def main():
         expected = reference(s)
         base = row(label + " / Python", lambda s=s: reference(s), expected)
         row(label + " / Zig", lambda s=s: z.unidecode(s), expected, base)
+    default = z.Transliterator()
+
     items = ["hello", "abc", "café", "北京", "😀"] * 600
     expected = list(map(reference, items))
     base = row("3,000 strings / Python", lambda: [reference(s) for s in items], expected)
     row("3,000 strings / Zig loop", lambda: [z.unidecode(s) for s in items], expected, base)
     row("3,000 strings / Zig batch", lambda: z.unidecode_batch(items), expected, base)
-    row("3,000 strings / lazy iterator", lambda: list(z.unidecode_iter(items)), expected, base)
-    row(
-        "3,000 strings / chunks", lambda: sum(map(len, z.unidecode_batches(items, 512))), len(items)
-    )
+    row("3,000 strings / lazy iterator", lambda: list(default.iter(items)), expected, base)
+    row("3,000 strings / chunks", lambda: sum(map(len, default.batches(items, 512))), len(items))
     text = "北京😀é" * 512
     result = reference(text)
     buffer = bytearray(len(result))
-    row("Output length", lambda: z.unidecode_len(text), len(result))
-    row("Bytes", lambda: z.unidecode_bytes(text), result.encode())
-    row("Writable buffer", lambda: z.unidecode_into(text, buffer), len(result))
+    row("Output length", lambda: default.length(text), len(result))
+    row("Bytes", lambda: default.bytes(text), result.encode())
+    row("Writable buffer", lambda: default.into(text, buffer), len(result))
     assert buffer == result.encode()
-    row("Character lookup", lambda: z.lookup("北"), "Bei ")
+    row("Character lookup", lambda: default.lookup("北"), "Bei ")
     row("Replacement policy", lambda: z.unidecode(text, errors="replace"), "Bei Jing ?e" * 512)
     row("Normalization", lambda: z.unidecode("e\u0301" * 512, normalize="NFC"), "e" * 512)
     row(
         "Offset map",
-        lambda: z.unidecode_with_offsets("北" * 512),
+        lambda: default.with_offsets("北" * 512),
         ("Bei " * 512, [(4 * i, 4 * i + 4) for i in range(512)]),
     )
     row("Slug", lambda: z.slugify("Café 北京!"), "cafe-bei-jing")
-    converter = z.Transliterator({"😀": "X"}, {"北京": "BJ"})
+    converter = z.Transliterator({"😀": "X", "北京": "BJ"})
     row("Custom dictionary", lambda: converter(text), "BJXe" * 512)
     emoji_text = "A👩🏽‍💻中e\u0301" * 512
-    row("Emoji count", lambda: z.count_emoji(emoji_text), 512)
-    row("Grapheme count", lambda: z.grapheme_len(emoji_text), 2048)
-    row("Display width", lambda: z.display_width(emoji_text), 3072)
-    row("Script lookup", lambda: z.unicode_script("中"), "Han")
-    row("Emoji name (zh)", lambda: z.emoji_name("😀", "zh"), "嘿嘿")
-    row("Halfwidth", lambda: z.to_halfwidth("ＡＢＣ１２３"), "ABC123")
-    row("Mandarin with tones", lambda: z.pinyin("北京重庆", tones=True), "běi jīng chóng qìng")
+    row("Emoji count", lambda: z.emoji.count(emoji_text), 512)
+    row("Grapheme count", lambda: z.unicode.grapheme_len(emoji_text), 2048)
+    row("Display width", lambda: z.unicode.display_width(emoji_text), 3072)
+    row("Script lookup", lambda: z.unicode.script("中"), "Han")
+    row("Emoji name (zh)", lambda: z.emoji.name("😀", "zh"), "嘿嘿")
+    row("Halfwidth", lambda: z.normalize.width("ＡＢＣ１２３", "half"), "ABC123")
+    row(
+        "Mandarin with tones",
+        lambda: z.romanize("北京重庆", "zh", tones=True),
+        "běi jīng chóng qìng",
+    )
     process = z.TextProcessor(language="zh", emoji="shortcode", whitespace="normalize")
     row("Text processor", lambda: process(" 北京  😀"), "bei jing :grinning_face:")
     large = [text * 32] * 64

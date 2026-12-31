@@ -74,20 +74,12 @@ if __name__ == "__main__":
     reverse = TARGET.with_name("shortcodes.bin")
     index = pack_rows(sorted(canonical.items()))
     if args.check:
-        from text_unidecodez import (
-            count_emoji,
-            demojize,
-            emojize,
-            extract_emoji,
-            is_emoji,
-            remove_emoji,
-            unidecode,
-        )
+        from text_unidecodez import emoji, unidecode
 
         if reverse.read_bytes() != index:
             raise SystemExit("reverse emoji index is outdated")
         for token, glyph in canonical.items():
-            if emojize(token) != glyph:
+            if emoji.from_shortcode(token) != glyph:
                 raise SystemExit(f"reverse conversion failed for {token}")
 
         if TARGET.read_bytes() != data:
@@ -96,13 +88,13 @@ if __name__ == "__main__":
         for points, token in entries(raw):
             glyph = "".join(map(chr, points))
             expected = token.decode("ascii")
-            if demojize(glyph) != expected or unidecode(glyph, emoji=True) != expected:
+            if emoji.to_shortcode(glyph) != expected or unidecode(glyph, emoji=True) != expected:
                 raise SystemExit(f"emoji conversion failed for {points!r}")
             if (
-                not is_emoji(glyph)
-                or count_emoji(glyph) != 1
-                or remove_emoji(glyph)
-                or extract_emoji(glyph) != [glyph]
+                not emoji.is_emoji(glyph)
+                or emoji.count(glyph) != 1
+                or emoji.remove(glyph)
+                or emoji.extract(glyph) != [glyph]
             ):
                 raise SystemExit(f"emoji scan failed for {points!r}")
             count += 1

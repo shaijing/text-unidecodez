@@ -3,24 +3,58 @@
 Unicode transliteration in Zig for CPython 3.13 and later. The default `unidecode(txt)` matches `text-unidecode` 1.3, including trailing spaces, placeholders, embedded NULs, and skipped supplementary characters. The extension has no third-party runtime dependencies.
 
 ```python
-from text_unidecodez import unidecode, unidecode_batch, lookup
+from text_unidecodez import Transliterator, unidecode, unidecode_batch
 
 assert unidecode("你好，世界！") == "Ni Hao ,Shi Jie !"
 assert unidecode(txt="Москва") == "Moskva"
 assert unidecode_batch(["北京", "café", "😀"]) == ["Bei Jing ", "cafe", ""]
-assert lookup(0x5317) == lookup("北") == "Bei "
+convert = Transliterator()
+assert convert.lookup(0x5317) == convert.lookup("北") == "Bei "
 ```
+
+## Python API
+
+Import `text_unidecodez as z` for the following examples. You can also import each module directly, as in `from text_unidecodez import emoji`.
+
+| Task | Entry point |
+|---|---|
+| Transliterate one string or a batch | `z.unidecode(txt)`, `z.unidecode_batch(texts)` |
+| Use a dictionary, write bytes or track offsets | `convert = z.Transliterator(dictionary=...)` |
+| Select a language | `z.romanize("北京", "zh")` |
+| Create an ASCII slug | `z.slugify(txt)` |
+| Work with emoji | `z.emoji.count(txt)`, `z.emoji.name("😀", "zh")` |
+| Inspect characters, encode text or measure width | `z.unicode.script("汉")`, `z.unicode.display_width(txt)` |
+| Convert selected character forms | `z.normalize.width(txt, "half")`, `z.normalize.digits(txt)` |
+| Clean up text | `z.clean.text(txt)`, `z.clean.remove_controls(txt)` |
+| Reuse a pipeline | `process = z.TextProcessor(whitespace="normalize", language="zh")` |
+
+### Migrating from the flat API
+
+The old top-level helpers have been removed. In this table, `convert` is a `Transliterator` configured once with any conversion options such as `errors`, `normalize` or `emoji`.
+
+| Former call | Current call |
+|---|---|
+| `count_emoji(txt)`, `emoji_name(glyph)` | `z.emoji.count(txt)`, `z.emoji.name(glyph)` |
+| `demojize(txt)`, `emojize(txt)` | `z.emoji.to_shortcode(txt)`, `z.emoji.from_shortcode(txt)` |
+| `unicode_script(c)`, `is_han(c)` | `z.unicode.script(c)`, `z.unicode.script(c) == "Han"` |
+| `unicode_lookup(name)`, `lookup(c)` | `z.unicode.lookup(name)`, `convert.lookup(c)` |
+| `to_halfwidth(txt)`, `to_fullwidth(txt)` | `z.normalize.width(txt, "half")`, `z.normalize.width(txt, "full")` |
+| `normalize_digits(txt)`, `clean_text(txt)` | `z.normalize.digits(txt)`, `z.clean.text(txt)` |
+| `pinyin(txt)`, `kana_to_romaji(txt)`, `hangul_to_roman(txt)`, `greek_letter_names(txt)` | `z.romanize(txt, language)` with `"zh"`, `"ja"`, `"ko"` or `"el"`, respectively |
+| `Transliterator(mapping=chars, dictionary=phrases)` | `z.Transliterator(dictionary={**chars, **phrases})` |
+| `unidecode_len(txt)`, `unidecode_bytes(txt)`, `unidecode_into(txt, buf)` | `convert.length(txt)`, `convert.bytes(txt)`, `convert.into(txt, buf)` |
+| `unidecode_with_offsets(txt)`, `unidecode_iter(texts)`, `unidecode_batches(texts, n)` | `convert.with_offsets(txt)`, `convert.iter(texts)`, `convert.batches(texts, n)` |
 
 ## Emoji shortcodes
 
-Use `demojize` to replace emoji while preserving the rest of the text. Pass `emoji=True` to transliterate the surrounding text as well. Both use a built-in index and work offline without a user-supplied mapping.
+Use `emoji.to_shortcode` to replace emoji while preserving the rest of the text. Pass `emoji=True` to transliterate the surrounding text as well. Both use a built-in index and work offline without a user-supplied mapping.
 
 ```python
-from text_unidecodez import demojize, lookup, unidecode, unidecode_batch
+from text_unidecodez import Transliterator, emoji, unidecode, unidecode_batch
 
-assert demojize("北京😀") == "北京:grinning_face:"
+assert emoji.to_shortcode("北京😀") == "北京:grinning_face:"
 assert unidecode("北京😀", emoji=True) == "Bei Jing :grinning_face:"
-assert lookup("👩🏽‍💻", emoji=True) == ":woman_technologist_medium_skin_tone:"
+assert Transliterator(emoji=True).lookup("👩🏽‍💻") == ":woman_technologist_medium_skin_tone:"
 assert unidecode_batch(["🇨🇳", "❤️"], emoji=True) == [":flag_china:", ":red_heart:"]
 assert unidecode("北京😀") == "Bei Jing "
 ```
@@ -34,18 +68,18 @@ The `emoji` option also works with `Transliterator`, streams, buffers, offsets, 
 ```python
 import text_unidecodez as z
 
-assert z.emojize(":red_heart: :unknown:") == "❤️ :unknown:"
-assert z.extract_emoji("A👩🏽‍💻B🇨🇳") == ["👩🏽‍💻", "🇨🇳"]
-assert z.count_emoji("👨‍👩‍👧‍👦😀") == 2
-assert z.is_emoji("👩🏽‍💻") and not z.is_emoji("😀😀")
-assert z.remove_emoji("Hello😀!") == "Hello!"
-assert z.strip_emoji_modifiers("👩🏽‍💻") == "👩‍💻"
-assert z.emoji_name("😀", lang="zh") == "嘿嘿"
-assert z.symbol_name("∞") == "infinity"
-assert z.symbol_name("€", "zh") == "欧元符号"
+assert z.emoji.from_shortcode(":red_heart: :unknown:") == "❤️ :unknown:"
+assert z.emoji.extract("A👩🏽‍💻B🇨🇳") == ["👩🏽‍💻", "🇨🇳"]
+assert z.emoji.count("👨‍👩‍👧‍👦😀") == 2
+assert z.emoji.is_emoji("👩🏽‍💻") and not z.emoji.is_emoji("😀😀")
+assert z.emoji.remove("Hello😀!") == "Hello!"
+assert z.emoji.strip_modifiers("👩🏽‍💻") == "👩‍💻"
+assert z.emoji.name("😀", lang="zh") == "嘿嘿"
+assert z.unicode.symbol_name("∞") == "infinity"
+assert z.unicode.symbol_name("€", "zh") == "欧元符号"
 ```
 
-Extraction preserves input spelling. When multiple spellings share a shortcode, `emojize` returns the fully qualified form. Shortcodes always use English. Localized names use CLDR annotations and fall back to English, then the shortcode or Unicode character name. `NAME_LANGUAGES` contains `en`, `zh`, `zh-Hant`, `ja`, `ko`, `fr`, `de`, `es`, `it`, `pt`, `ru`, `ar` and `hi`. Regional tags such as `zh-TW` select the corresponding supported locale.
+Extraction preserves input spelling. When multiple spellings share a shortcode, `emoji.from_shortcode` returns the fully qualified form. Shortcodes always use English. Localized names use CLDR annotations and fall back to English, then the shortcode or Unicode character name. `emoji.LANGUAGES` contains `en`, `zh`, `zh-Hant`, `ja`, `ko`, `fr`, `de`, `es`, `it`, `pt`, `ru`, `ar` and `hi`. Regional tags such as `zh-TW` select the corresponding supported locale.
 
 ## Selective conversions
 
@@ -53,72 +87,72 @@ Each operation accepts a string and returns a string. Use individual functions t
 
 | Function | Input | Result |
 |---|---|---|
-| `to_halfwidth` | `Ａ１　ガ` | `A1 ｶﾞ` |
-| `to_fullwidth` | `A1 ｶﾞ` | `Ａ１　ガ` |
-| `normalize_digits` | `١٢٣४５½` | `12345½` |
-| `normalize_fractions` | `½ ⅞` | `1/2 7/8` |
-| `normalize_superscripts` | `m²` | `m2` |
-| `normalize_subscripts` | `H₂O` | `H2O` |
-| `normalize_circled` | `①②③` | `123` |
-| `normalize_roman` | `ⅣⅫ` | `IVXII` |
-| `normalize_math` | `𝐇𝐞𝐥𝐥𝐨` | `Hello` |
-| `normalize_units` | `㎏` | `kg` |
-| `expand_ligatures` | `ﬁ ﬃ` | `fi ffi` |
-| `strip_diacritics` | `café` | `cafe` |
-| `casefold` | `Straße` | `strasse` |
-| `normalize_currency` | `€10` | `EUR10` |
+| `normalize.width(txt, "half")` | `Ａ１　ガ` | `A1 ｶﾞ` |
+| `normalize.width(txt, "full")` | `A1 ｶﾞ` | `Ａ１　ガ` |
+| `normalize.digits` | `١٢٣४５½` | `12345½` |
+| `normalize.fractions` | `½ ⅞` | `1/2 7/8` |
+| `normalize.superscripts` | `m²` | `m2` |
+| `normalize.subscripts` | `H₂O` | `H2O` |
+| `normalize.circled` | `①②③` | `123` |
+| `normalize.roman` | `ⅣⅫ` | `IVXII` |
+| `normalize.math` | `𝐇𝐞𝐥𝐥𝐨` | `Hello` |
+| `normalize.units` | `㎏` | `kg` |
+| `normalize.ligatures` | `ﬁ ﬃ` | `fi ffi` |
+| `normalize.strip_diacritics` | `café` | `cafe` |
+| `normalize.casefold` | `Straße` | `strasse` |
+| `normalize.currency` | `€10` | `EUR10` |
 
-`strip_diacritics` removes marks with a nonzero canonical combining class after decomposition. This can change meaning in many languages. `currency_code` looks up one supported currency symbol. Both currency functions use fixed conventions for ambiguous symbols, including `$` for USD, `¥` for JPY and `￥` for CNY.
+`normalize.strip_diacritics` removes marks with a nonzero canonical combining class after decomposition. This can change meaning in many languages. `normalize.currency_code` looks up one supported currency symbol. Both currency functions use fixed conventions for ambiguous symbols, including `$` for USD, `¥` for JPY and `￥` for CNY.
 
 ## Names, code points and escaping
 
 ```python
 import text_unidecodez as z
 
-assert z.unicode_name(0x41) == "LATIN CAPITAL LETTER A"
-assert z.unicode_lookup("grinning face") == "😀"
-assert z.to_codepoints("中😀") == ["U+4E2D", "U+1F600"]
-assert z.from_codepoints(["U+4E2D", 0x1F600]) == "中😀"
-assert z.unicode_unescape(r"中\U0001f600") == "中😀"
-assert z.unicode_unescape(z.unicode_escape("café\n")) == "café\n"
-assert z.html_escape("© & €") == "&copy; &amp; &euro;"
-assert z.html_unescape("&copy; &#x1F600;") == "© 😀"
+assert z.unicode.name(0x41) == "LATIN CAPITAL LETTER A"
+assert z.unicode.lookup("grinning face") == "😀"
+assert z.unicode.to_codepoints("中😀") == ["U+4E2D", "U+1F600"]
+assert z.unicode.from_codepoints(["U+4E2D", 0x1F600]) == "中😀"
+assert z.unicode.unescape(r"中\U0001f600") == "中😀"
+assert z.unicode.unescape(z.unicode.escape("café\n")) == "café\n"
+assert z.unicode.html_escape("© & €") == "&copy; &amp; &euro;"
+assert z.unicode.html_unescape("&copy; &#x1F600;") == "© 😀"
 ```
 
-`unicode_name` accepts a single character or integer and returns `default` (initially `None`) for unnamed characters. `unicode_lookup` accepts canonical Unicode 18.0 character names case-insensitively. Unknown names, aliases and named sequences raise `KeyError`. Unicode escapes follow Python's `unicode_escape` codec. HTML escaping uses named entities when available and escapes quotes by default.
+`unicode.name` accepts a single character or integer and returns `default` (initially `None`) for unnamed characters. `unicode.lookup` accepts canonical Unicode 18.0 character names case-insensitively. Unknown names, aliases and named sequences raise `KeyError`. Unicode escapes follow Python's `unicode_escape` codec. HTML escaping uses named entities when available and escapes quotes by default.
 
 ## Character properties, graphemes and display width
 
 ```python
 import text_unidecodez as z
 
-assert z.unicode_info("中")["category"] == "Lo"
-assert z.unicode_script("中") == "Han"
-assert z.unicode_block("中") == "CJK Unified Ideographs"
-assert z.detect_scripts("Hello 世界!") == {"Latin", "Han"}
+assert z.unicode.info("中")["category"] == "Lo"
+assert z.unicode.script("中") == "Han"
+assert z.unicode.block("中") == "CJK Unified Ideographs"
+assert z.unicode.detect_scripts("Hello 世界!") == {"Latin", "Han"}
 text = "A👩🏽‍💻中e\u0301"
-assert z.graphemes(text) == ["A", "👩🏽‍💻", "中", "e\u0301"]
-assert z.grapheme_len(text) == 4
-assert z.grapheme_slice(text, 1, 3) == "👩🏽‍💻中"
-assert z.display_width(text) == 6
-assert z.display_width("·", ambiguous=2) == 2
+assert z.unicode.graphemes(text) == ["A", "👩🏽‍💻", "中", "e\u0301"]
+assert z.unicode.grapheme_len(text) == 4
+assert z.unicode.grapheme_slice(text, 1, 3) == "👩🏽‍💻中"
+assert z.unicode.display_width(text) == 6
+assert z.unicode.display_width("·", ambiguous=2) == 2
 ```
 
-`unicode_info` also reports the code point, Unicode name, script, block, East Asian width, UTF-8 byte count, UTF-16 code units and emoji recognition. `detect_scripts` excludes Common, Inherited and Unknown unless `include_common=True`. Single-character predicates include `is_han`, `is_latin`, `is_greek`, `is_cyrillic`, `is_arabic`, `is_hiragana`, `is_katakana` and `is_hangul`.
+`unicode.info` also reports the code point, Unicode name, script, block, East Asian width, UTF-8 byte count, UTF-16 code units and emoji recognition. `unicode.detect_scripts` excludes Common, Inherited and Unknown unless `include_common=True`. Compare the script name directly, for example `z.unicode.script("汉") == "Han"`. The data version is available as `z.unicode.VERSION`.
 
-Grapheme boundaries follow [UAX #29](https://www.unicode.org/reports/tr29/). Slicing supports negative indexes and steps. `display_width` estimates terminal columns per cluster using [East Asian Width](https://www.unicode.org/reports/tr11/) and emoji presentation. Ambiguous characters take one column by default. Controls including tabs and newlines contribute zero. Actual rendering depends on the terminal and font.
+Grapheme boundaries follow [UAX #29](https://www.unicode.org/reports/tr29/). Slicing supports negative indexes and steps. `unicode.display_width` estimates terminal columns per cluster using [East Asian Width](https://www.unicode.org/reports/tr11/) and emoji presentation. Ambiguous characters take one column by default. Controls including tabs and newlines contribute zero. Actual rendering depends on the terminal and font.
 
 ## Language profiles
 
 ```python
 import text_unidecodez as z
 
-assert z.pinyin("北京") == "bei jing"
-assert z.pinyin("重庆银行", tones=True) == "chóng qìng yín háng"
-assert z.pinyin("重庆市", dictionary={"重庆市": "Chongqing"}) == "Chongqing"
-assert z.kana_to_romaji("こんにちは") == "konnichiwa"
-assert z.hangul_to_roman("한글") == "hangeul"
-assert z.greek_letter_names("αβγ") == "alpha beta gamma"
+assert z.romanize("北京", "zh") == "bei jing"
+assert z.romanize("重庆银行", "zh", tones=True) == "chóng qìng yín háng"
+assert z.romanize("重庆市", "zh", dictionary={"重庆市": "Chongqing"}) == "Chongqing"
+assert z.romanize("こんにちは", "ja") == "konnichiwa"
+assert z.romanize("한글", "ko") == "hangeul"
+assert z.romanize("αβγ", "el") == "alpha beta gamma"
 assert z.romanize("Москва", language="ru") == "Moskva"
 ```
 
@@ -137,9 +171,9 @@ The default separator between consecutive matches is a space for `zh` and `el`, 
 ## Text cleaning and reusable pipelines
 
 ```python
-from text_unidecodez import TextProcessor, clean_text
+from text_unidecodez import TextProcessor, clean
 
-assert clean_text("\ufeffHello\x00\tworld") == "Hello\tworld"
+assert clean.text("\ufeffHello\x00\tworld") == "Hello\tworld"
 processor = TextProcessor(
     normalize="NFKC", width="half", digits="ascii", diacritics="strip",
     emoji="shortcode", whitespace="normalize", punctuation="ascii", remove_controls=True,
@@ -159,7 +193,7 @@ assert list(pinyin.batches(["北京", "重庆"], 1)) == [["běi jīng"], ["chón
 4. Collapse whitespace with `"normalize"` or keep line breaks with `"lines"`.
 5. Apply the optional `language` profile with its `tones`, `separator` and `dictionary` settings.
 
-`clean_text` accepts steps 1–4 and enables BOM and control removal by default. Standalone helpers include `remove_bom`, `remove_controls`, `remove_zero_width`, `remove_categories`, `normalize_quotes`, `normalize_dashes`, `normalize_punctuation`, `normalize_newlines` and `normalize_whitespace`. Controls preserve common whitespace unless `keep_whitespace=False`. Zero-width removal keeps joiners unless `joiners=True`. For example, `remove_categories(text, ["P", "Sc"])` removes punctuation and currency symbols.
+`clean.text` accepts steps 1–4 and enables BOM and control removal by default. Standalone helpers include `clean.remove_bom`, `clean.remove_controls`, `clean.remove_zero_width`, `clean.remove_categories`, `normalize.quotes`, `normalize.dashes`, `normalize.punctuation`, `normalize.newlines` and `normalize.whitespace`. Controls preserve common whitespace unless `keep_whitespace=False`. Zero-width removal keeps joiners unless `joiners=True`. For example, `clean.remove_categories(text, ["P", "Sc"])` removes punctuation and currency symbols.
 
 Batch methods preserve order. With multiple workers, language profiles use native workers after cleanup. Cleanup-only batches use a Python thread pool. Use `batches` to bound memory when processing a large iterable.
 
@@ -179,14 +213,13 @@ Normalization is disabled by default. Set `normalize` to `"NFC"`, `"NFD"`, `"NFK
 
 ## Custom mappings and phrases
 
-`Transliterator` copies its configuration into a private Zig trie at construction. It chooses the longest matching phrase, then a character override, then the built-in mapping. If the same normalized key appears in both arguments, the dictionary wins. Keys must be nonempty strings. Each `mapping` key must be a single code point before normalization. Values may be arbitrary strings, including empty strings, and are emitted once without recursive conversion.
+`Transliterator` copies its configuration into a private Zig trie at construction. It chooses the longest matching phrase, then a character override, then the built-in mapping. Use one `dictionary` for characters and phrases. Keys must be nonempty strings. When keys normalize to the same string, the last entry wins. Values may be arbitrary strings, including empty strings, and are emitted once without recursive conversion.
 
 ```python
 from text_unidecodez import Transliterator
 
 convert = Transliterator(
-    mapping={"€": "EUR", "😀": ":smile:"},
-    dictionary={"重庆": "Chong Qing ", "重庆市": "Chongqing City"},
+    dictionary={"€": "EUR", "😀": ":smile:", "重庆": "Chong Qing ", "重庆市": "Chongqing City"},
     errors="replace",
     normalize="NFC",
 )
@@ -200,35 +233,39 @@ Instances also expose `lookup`, `length`, `bytes`, `into`, `iter`, and `with_off
 ## Output buffers and offsets
 
 ```python
-from text_unidecodez import unidecode_len, unidecode_bytes, unidecode_into, unidecode_with_offsets
+from text_unidecodez import Transliterator
 
-assert unidecode_len("北京") == 9
+convert = Transliterator()
+
+assert convert.length("北京") == 9
 buffer = bytearray(32)
-written = unidecode_into("北京", buffer)
-assert buffer[:written] == unidecode_bytes("北京") == b"Bei Jing "
+written = convert.into("北京", buffer)
+assert buffer[:written] == convert.bytes("北京") == b"Bei Jing "
 
-assert unidecode_with_offsets("A北京😀") == (
+assert convert.with_offsets("A北京😀") == (
     "ABei Jing ", [(0, 1), (1, 5), (5, 10), (10, 10)]
 )
-assert unidecode_with_offsets("e\u0301", normalize="NFC") == ("e", [(0, 1), (0, 1)])
+assert Transliterator(normalize="NFC").with_offsets("e\u0301") == ("e", [(0, 1), (0, 1)])
 ```
 
-- `unidecode_len` counts output code points without materializing the result. Unicode replacement strings and preserved characters can require more bytes than this count.
-- `unidecode_bytes` and `unidecode_into` use UTF-8 with `surrogatepass` for isolated surrogates. `into` returns the byte count and requires a writable C-contiguous buffer. A short buffer raises `BufferError` before any writes. Avoid concurrent access to the same destination.
-- `unidecode_with_offsets` gives one half-open output range per original input code point. All characters consumed by a phrase share its range. Deleted characters get an empty range. A character expanded by normalization receives the smallest range covering its output.
+- `length` counts output code points without materializing the result. Unicode replacement strings and preserved characters can require more bytes than this count.
+- `bytes` and `into` use UTF-8 with `surrogatepass` for isolated surrogates. `into` returns the byte count and requires a writable C-contiguous buffer. A short buffer raises `BufferError` before any writes. Avoid concurrent access to the same destination.
+- `with_offsets` gives one half-open output range per original input code point. All characters consumed by a phrase share its range. Deleted characters get an empty range. A character expanded by normalization receives the smallest range covering its output.
 
 ## Batches and streams
 
 ```python
-from text_unidecodez import unidecode_batch, unidecode_batches, unidecode_iter
+from text_unidecodez import Transliterator, unidecode_batch
+
+convert = Transliterator()
 
 texts = ["café", "北京", "😀"]
-assert list(unidecode_iter(texts)) == ["cafe", "Bei Jing ", ""]
-assert list(unidecode_batches(texts, batch_size=2)) == [["cafe", "Bei Jing "], [""]]
+assert list(convert.iter(texts)) == ["cafe", "Bei Jing ", ""]
+assert list(convert.batches(texts, batch_size=2)) == [["cafe", "Bei Jing "], [""]]
 assert unidecode_batch(texts, workers=2) == unidecode_batch(texts)
 ```
 
-All three APIs preserve order and take an iterable of strings. Pass a single string to `unidecode`. `unidecode_iter` consumes one item at a time. `unidecode_batches` bounds the number of results per list and defaults to 4,096.
+Both processors expose `iter`, `batch` and `batches`. They preserve order and take an iterable of strings. Pass a single string to `unidecode`. `iter` consumes one item at a time. `batches` bounds the number of results per list and defaults to 4,096.
 
 Batch conversion defaults to one worker. Use `workers=2` through `32` for large inputs. The parallel path reads at most 4,096 inputs per internal chunk and can read ahead before reporting an error. Zig workers compute output lengths, then fill private buffers while detached from Python. The calling thread allocates and publishes Python objects. For short strings, thread creation can cost more than the conversion itself. Long single strings also release the GIL during native sizing and conversion.
 

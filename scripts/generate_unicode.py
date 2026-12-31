@@ -286,13 +286,7 @@ def languages(cache):
 
 def verify(cache):
     """Compare installed public functions against the upstream source files."""
-    from text_unidecodez import (
-        NAME_LANGUAGES,
-        TextProcessor,
-        _native,
-        unicode_lookup,
-        unicode_name,
-    )
+    from text_unidecodez import TextProcessor, _native, emoji, unicode
 
     count = 0
     for kind, mappings in translation_maps(cache).items():
@@ -306,7 +300,7 @@ def verify(cache):
     for first, last, (name,) in records(cache, "extracted/DerivedName.txt"):
         for cp in range(first, last + 1):
             expected = name.replace("*", f"{cp:04X}")
-            if unicode_name(cp) != expected or unicode_lookup(expected) != chr(cp):
+            if unicode.name(cp) != expected or unicode.lookup(expected) != chr(cp):
                 raise SystemExit(f"name mismatch at U+{cp:04X}")
             count += 1
     print(f"Verified {count} Unicode names in both directions")
@@ -333,12 +327,12 @@ def verify(cache):
 
     count = 0
     with ZipFile(BytesIO(read(cache, CLDR))) as cldr:
-        for i, language in enumerate(NAME_LANGUAGES):
+        for i, language in enumerate(emoji.LANGUAGES):
             for glyph, expected in annotations(cldr, language.replace("-", "_")).items():
                 if _native._label(glyph, i) != expected:
                     raise SystemExit(f"incorrect label for {glyph} in {language}")
                 count += 1
-    print(f"Verified {count} labels in {len(NAME_LANGUAGES)} locales")
+    print(f"Verified {count} labels in {len(emoji.LANGUAGES)} locales")
 
 
 def main():

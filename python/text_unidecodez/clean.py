@@ -1,26 +1,14 @@
 """Selective Unicode text cleanup. Join controls are preserved by default."""
 
-import re
 import unicodedata as ud
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from . import _native
-from ._conversions import normalize_digits, strip_diacritics, to_fullwidth, to_halfwidth
-from ._emoji import remove_emoji
+from . import _native, emoji, normalize
 
-_QUOTES = str.maketrans({**dict.fromkeys("‘’‚‛‹›「」『』", "'"), **dict.fromkeys("“”„‟«»", '"')})
-_DASHES = str.maketrans(dict.fromkeys("‐‑‒–—―−﹘﹣－", "-"))
-_PUNCT = {
-    **_QUOTES,
-    **_DASHES,
-    **str.maketrans("，。、；：？！【】（）《》", ",.,;:?![]()<>"),
-    ord("…"): "...",
-    ord("～"): "~",
-    ord("·"): ".",
-}
-_BREAKS = re.compile(r"\r\n?|[\v\f\x85\u2028\u2029]")
+__all__ = ["remove_bom", "remove_categories", "remove_controls", "remove_zero_width", "text"]
+
 _ZERO_WIDTH = dict.fromkeys((0x200B, 0x2060, 0xFEFF))
 _CONTROLS = dict.fromkeys([*range(32), *range(127, 160)])
 _NONSPACE_CONTROLS = {cp: None for cp in _CONTROLS if cp not in (9, 10, 11, 12, 13, 133)}
@@ -73,28 +61,6 @@ def remove_bom(txt: str) -> str:
     return txt.lstrip("\ufeff")
 
 
-def normalize_newlines(txt: str) -> str:
-    return _BREAKS.sub("\n", txt)
-
-
-def normalize_whitespace(txt: str, *, keep_newlines: bool = False) -> str:
-    if keep_newlines:
-        return "\n".join(" ".join(line.split()) for line in normalize_newlines(txt).split("\n"))
-    return " ".join(txt.split())
-
-
-def normalize_quotes(txt: str) -> str:
-    return str.translate(txt, _QUOTES)
-
-
-def normalize_dashes(txt: str) -> str:
-    return str.translate(txt, _DASHES)
-
-
-def normalize_punctuation(txt: str) -> str:
-    return str.translate(txt, _PUNCT)
-
-
 def remove_categories(txt: str, categories: str | Iterable[str]) -> str:
     codes = {categories} if isinstance(categories, str) else set(categories)
     if codes - _CATEGORIES - set("LMNPSZC"):
@@ -108,7 +74,7 @@ def remove_categories(txt: str, categories: str | Iterable[str]) -> str:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Cleaning:
+class _Cleaning:
     normalize: Literal["NFC", "NFD", "NFKC", "NFKD"] | None = None
     width: Literal["half", "full"] | None = None
     digits: Literal["ascii"] | None = None
@@ -147,30 +113,52 @@ class Cleaning:
         if self.remove_zero_width:
             txt = remove_zero_width(txt)
         if self.emoji == "shortcode":
-            from . import demojize
-
-            txt = demojize(txt)
+            txt = emoji.to_shortcode(txt)
         elif self.emoji == "remove":
-            txt = remove_emoji(txt)
+            txt = emoji.remove(txt)
         if self.normalize:
             txt = ud.normalize(self.normalize, txt)
         if self.width:
-            txt = to_halfwidth(txt) if self.width == "half" else to_fullwidth(txt)
+            txt = normalize.width(txt, self.width)
         if self.digits:
-            txt = normalize_digits(txt)
+            txt = normalize.digits(txt)
         if self.diacritics:
-            txt = strip_diacritics(txt)
+            txt = normalize.strip_diacritics(txt)
         if self.casefold:
             txt = txt.casefold()
         if self.punctuation:
-            txt = normalize_punctuation(txt)
+            txt = normalize.punctuation(txt)
         if self.whitespace:
-            txt = normalize_whitespace(txt, keep_newlines=self.whitespace == "lines")
+            txt = normalize.whitespace(txt, keep_newlines=self.whitespace == "lines")
         return txt
 
 
-def clean_text(txt: str, **options) -> str:
+def text(
+    txt: str,
+    *,
+    normalize: Literal["NFC", "NFD", "NFKC", "NFKD"] | None = None,
+    width: Literal["half", "full"] | None = None,
+    digits: Literal["ascii"] | None = None,
+    diacritics: Literal["strip"] | None = None,
+    emoji: Literal["preserve", "shortcode", "remove"] = "preserve",
+    whitespace: Literal["normalize", "lines"] | None = None,
+    punctuation: Literal["ascii"] | None = None,
+    remove_controls: bool = True,
+    remove_zero_width: bool = False,
+    remove_bom: bool = True,
+    casefold: bool = False,
+) -> str:
     """Remove a leading BOM and controls by default. Other steps are opt-in."""
-    options.setdefault("remove_bom", True)
-    options.setdefault("remove_controls", True)
-    return Cleaning(**options)(txt)
+    return _Cleaning(
+        normalize=normalize,
+        width=width,
+        digits=digits,
+        diacritics=diacritics,
+        emoji=emoji,
+        whitespace=whitespace,
+        punctuation=punctuation,
+        remove_controls=remove_controls,
+        remove_zero_width=remove_zero_width,
+        remove_bom=remove_bom,
+        casefold=casefold,
+    )(txt)

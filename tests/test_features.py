@@ -2,6 +2,8 @@ import unittest
 
 import text_unidecodez as z
 
+default = z.Transliterator()
+
 
 class ConversionTests(unittest.TestCase):
     def test_policies(self):
@@ -13,12 +15,13 @@ class ConversionTests(unittest.TestCase):
             ("preserve", "e\u0378😀\ud800"),
         ]:
             opts = {"errors": policy, "replacement": "<雪>"}
+            converter = z.Transliterator(**opts)
             self.assertEqual(z.unidecode(txt=text, **opts), result)
-            self.assertEqual(z.unidecode_len(text, **opts), len(result))
+            self.assertEqual(converter.length(text), len(result))
             encoded = result.encode("utf8", "surrogatepass")
-            self.assertEqual(z.unidecode_bytes(text, **opts), encoded)
+            self.assertEqual(converter.bytes(text), encoded)
             out = bytearray(len(encoded))
-            self.assertEqual(z.unidecode_into(text, out, **opts), len(out))
+            self.assertEqual(converter.into(text, out), len(out))
             self.assertEqual(out, encoded)
             self.assertEqual(z.unidecode_batch([text], **opts), [result])
         with self.assertRaises(z.UnidecodeError) as caught:
@@ -31,41 +34,47 @@ class ConversionTests(unittest.TestCase):
     def test_buffers(self):
         for text in ("", "a\0b", "北京", "😀", "Δ", "é" * 1000):
             expected = z.unidecode(text).encode()
-            self.assertEqual(z.unidecode_len(text), len(expected))
-            self.assertEqual(z.unidecode_bytes(text), expected)
+            self.assertEqual(default.length(text), len(expected))
+            self.assertEqual(default.bytes(text), expected)
             buf = bytearray(b"!" * (len(expected) + 2))
-            self.assertEqual(z.unidecode_into(text, memoryview(buf)[1:-1]), len(expected))
+            self.assertEqual(default.into(text, memoryview(buf)[1:-1]), len(expected))
             self.assertEqual(buf, b"!" + expected + b"!")
         short = bytearray(b"abc")
         with self.assertRaises(BufferError):
-            z.unidecode_into("北京", short)
+            default.into("北京", short)
         self.assertEqual(short, b"abc")
         with self.assertRaises(BufferError):
-            z.unidecode_into("abc", b"abc")
+            default.into("abc", b"abc")
         with self.assertRaises(BufferError):
-            z.unidecode_into("x", memoryview(short)[::2])
+            default.into("x", memoryview(short)[::2])
         with self.assertRaises(z.UnidecodeError):
-            z.unidecode_into("x😀", short, errors="strict")
+            z.Transliterator(errors="strict").into("x😀", short)
         self.assertEqual(short, b"abc")
 
     def test_lookup_iter(self):
-        self.assertEqual(z.lookup(0x5317), "Bei ")
-        self.assertEqual(z.lookup("😀", errors="replace"), "?")
+        self.assertEqual(default.lookup(0x5317), "Bei ")
+        self.assertEqual(z.Transliterator(errors="replace").lookup("😀"), "?")
         with self.assertRaises(ValueError):
-            z.lookup("ab")
+            default.lookup("ab")
         data = iter(["abc", "é", "😀"])
-        it = z.unidecode_iter(data, errors="replace")
+        it = z.Transliterator(errors="replace").iter(data)
         self.assertEqual(next(data), "abc")
         self.assertEqual(list(it), ["e", "?"])
-        self.assertEqual(
-            list(z.unidecode_batches(["é", "北京", "😀"], 2)), [["e", "Bei Jing "], [""]]
-        )
+        self.assertEqual(list(default.batches(["é", "北京", "😀"], 2)), [["e", "Bei Jing "], [""]])
 
 
 class DictionaryTests(unittest.TestCase):
     def test_precedence(self):
-        mapping = {"重": "A", "a": "AA", "😀": "face", "字": ""}
-        converter = z.Transliterator(mapping, {"重庆": "B", "重庆市": "C", "a": "a!", "abc": "雪"})
+        mapping = {
+            "重": "A",
+            "a": "a!",
+            "😀": "face",
+            "字": "",
+            "重庆": "B",
+            "重庆市": "C",
+            "abc": "雪",
+        }
+        converter = z.Transliterator(mapping)
         mapping.clear()
         self.assertEqual(converter("重庆市重庆重😀字"), "CBAface")
         self.assertEqual(converter("abcab"), "雪a!b")
@@ -79,11 +88,12 @@ class DictionaryTests(unittest.TestCase):
         self.assertEqual(z.unidecode("a😀"), "a")
 
     def test_validation_and_strict(self):
-        for opts in ({"mapping": {"ab": "X"}}, {"dictionary": {"": "bad"}}):
-            with self.assertRaises(ValueError):
-                z.Transliterator(**opts)
+        with self.assertRaises(ValueError):
+            z.Transliterator(dictionary={"": "bad"})
         with self.assertRaises(TypeError):
-            z.Transliterator(mapping={"x": 42})
+            z.Transliterator(dictionary=[])
+        with self.assertRaises(TypeError):
+            z.Transliterator(dictionary={"x": 42})
         strict = z.Transliterator(dictionary={"😀😀": "XX"}, errors="strict")
         self.assertEqual(strict("😀😀"), "XX")
         with self.assertRaises(z.UnidecodeError) as cm:
@@ -95,7 +105,7 @@ class ParallelTests(unittest.TestCase):
     def test_workers(self):
         values = ["", "a\x00😀", "汉字", "a\ud800", "é" * 10000] + ["北京", "b", "c"] * 1500
         self.assertEqual(z.unidecode_batch(iter(values), workers=4), z.unidecode_batch(values))
-        converter = z.Transliterator({"a": "雪"}, {"北京": "Peking"}, errors="preserve")
+        converter = z.Transliterator({"a": "雪", "北京": "Peking"}, errors="preserve")
         self.assertEqual(converter.batch(values, workers=3), converter.batch(values))
         self.assertEqual(z.unidecode_batch([], workers=2), [])
         self.assertEqual(z.unidecode_batch(["abc"], workers=2), ["abc"])
@@ -123,15 +133,15 @@ class TextToolsTests(unittest.TestCase):
             z.unidecode("a", normalize="invalid")
 
     def test_offsets(self):
-        self.assertEqual(z.unidecode_with_offsets(""), ("", []))
+        self.assertEqual(default.with_offsets(""), ("", []))
         self.assertEqual(
-            z.unidecode_with_offsets("A北京😀"), ("ABei Jing ", [(0, 1), (1, 5), (5, 10), (10, 10)])
+            default.with_offsets("A北京😀"), ("ABei Jing ", [(0, 1), (1, 5), (5, 10), (10, 10)])
         )
         self.assertEqual(
-            z.unidecode_with_offsets("e\u0301ﬃ", normalize="NFKC"),
+            z.Transliterator(normalize="NFKC").with_offsets("e\u0301ﬃ"),
             ("effi", [(0, 1), (0, 1), (1, 4)]),
         )
-        self.assertEqual(z.unidecode_with_offsets("가", normalize="NFC"), ("ga", [(0, 2)] * 2))
+        self.assertEqual(z.Transliterator(normalize="NFC").with_offsets("가"), ("ga", [(0, 2)] * 2))
         t = z.Transliterator(
             dictionary={"重庆": "CQ", "é": "雪"}, normalize="NFC", errors="preserve"
         )
@@ -173,23 +183,24 @@ class ContractTests(unittest.TestCase):
         texts = ["".join(rng.choices(alphabet, k=n)) for n in range(80)]
         for errors in ("compat", "replace", "ignore", "preserve"):
             opts = {"errors": errors, "replacement": "??雪"}
+            converter = z.Transliterator(**opts)
             expected = [z.unidecode(s, **opts) for s in texts]
-            self.assertEqual(list(z.unidecode_iter(texts, **opts)), expected)
+            self.assertEqual(list(converter.iter(texts)), expected)
             self.assertEqual(z.unidecode_batch(texts, workers=4, **opts), expected)
             for s, result in zip(texts, expected, strict=True):
-                self.assertEqual(z.unidecode_len(s, **opts), len(result))
-                value, offsets = z.unidecode_with_offsets(s, **opts)
+                self.assertEqual(converter.length(s), len(result))
+                value, offsets = converter.with_offsets(s)
                 self.assertEqual(value, result)
                 self.assertEqual(len(offsets), len(s))
-                self.assertEqual([value[a:b] for a, b in offsets], [z.lookup(c, **opts) for c in s])
+                self.assertEqual([value[a:b] for a, b in offsets], [converter.lookup(c) for c in s])
                 buf = bytearray(len(s) * 16)
-                n = z.unidecode_into(s, buf, **opts)
+                n = converter.into(s, buf)
                 self.assertEqual(buf[:n], value.encode("utf-8", "surrogatepass"))
 
     def test_shared_dictionary(self):
         from concurrent.futures import ThreadPoolExecutor
 
-        translator = z.Transliterator({"😀": "!"}, {"北京": "BJ"}, normalize="NFC")
+        translator = z.Transliterator({"😀": "!", "北京": "BJ"}, normalize="NFC")
         text = "北京e\u0301😀" * 4096
         expected = "BJe!" * 4096
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -201,12 +212,12 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             z.slugify("text", separator="雪")
         with self.assertRaises(ValueError):
-            z.unidecode_batches([], batch_size=0)
+            default.batches([], batch_size=0)
         with self.assertRaises(ValueError):
-            z.lookup(0x110000)
+            default.lookup(0x110000)
         with self.assertRaises(TypeError):
-            z.unidecode_iter("abc")
+            default.iter("abc")
         with self.assertRaises(TypeError):
             z.unidecode("foo", replacement=123)
         with self.assertRaises(z.UnidecodeError):
-            z.unidecode_len("\U0010ffff", errors="strict")
+            z.Transliterator(errors="strict").length("\U0010ffff")

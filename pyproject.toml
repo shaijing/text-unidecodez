@@ -17,7 +17,7 @@ classifiers = [
 ]
 
 [project.scripts]
-text-unidecodez = "text_unidecodez:main"
+text-unidecodez = "text_unidecodez._cli:main"
 
 [dependency-groups]
 dev = ["text-unidecode==1.3"]

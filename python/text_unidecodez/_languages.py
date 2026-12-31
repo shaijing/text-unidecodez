@@ -2,14 +2,22 @@
 
 import re
 import unicodedata as ud
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import InitVar, dataclass, field
 from functools import cache, lru_cache
-from itertools import batched
+from typing import Literal, get_args
 
-from . import _native
-from ._clean import Cleaning
-from ._conversions import to_fullwidth
+from ._core import (
+    _batch,
+    _check_texts,
+    _check_workers,
+    _compile_dictionary,
+    _convert,
+    _Options,
+    _Processor,
+)
+from .clean import _Cleaning
+from .normalize import width
 
 # Common exceptions to the first kMandarin reading. Users can supply more
 # context-specific phrases through the same longest-prefix dictionary.
@@ -44,25 +52,6 @@ _PHRASES = {
     "睡觉": "shuì jiào",
 }
 _TONE_MARKS = dict.fromkeys((0x300, 0x301, 0x304, 0x30C))
-_CURRENCIES = {
-    "$": "USD",
-    "€": "EUR",
-    "£": "GBP",
-    "¥": "JPY",
-    "￥": "CNY",
-    "₩": "KRW",
-    "₹": "INR",
-    "₽": "RUB",
-    "₫": "VND",
-    "₺": "TRY",
-    "฿": "THB",
-    "₱": "PHP",
-    "₪": "ILS",
-    "₴": "UAH",
-    "₦": "NGN",
-    "₿": "BTC",
-    "₡": "CRC",
-}
 _GREEK = dict(
     zip(
         "αβγδεζηθικλμνξοπρστυφχψω",
@@ -139,21 +128,10 @@ _RUSSIAN = dict(
     )
 )
 _RUSSIAN.update({c.upper(): v.capitalize() for c, v in list(_RUSSIAN.items())})
-_PROFILES = ("ascii", "zh", "ja", "ko", "el", "ru")
+_Language = Literal["ascii", "zh", "ja", "ko", "el", "ru"]
+_PROFILES = get_args(_Language)
 _HALF_KANA = re.compile("[｡-ﾟ]+")
 _KATAKANA = str.maketrans({cp: cp - 0x60 for cp in range(0x30A1, 0x30F7)})
-
-
-def currency_code(symbol: str) -> str:
-    """Return a conventional currency code. Ambiguous symbols use fixed defaults."""
-    try:
-        return _CURRENCIES[symbol]
-    except KeyError:
-        raise ValueError(f"unknown currency symbol {symbol!r}") from None
-
-
-def normalize_currency(txt: str) -> str:
-    return str.translate(txt, str.maketrans(_CURRENCIES))
 
 
 @cache
@@ -229,7 +207,7 @@ def _kana_table():
 
 def _prepare(text, language):
     if language == "ja":
-        text = _HALF_KANA.sub(lambda m: to_fullwidth(m[0]), text)
+        text = _HALF_KANA.sub(lambda m: width(m[0], "full"), text)
         return ud.normalize("NFC", text).translate(_KATAKANA)
     if language == "ko":
         return ud.normalize("NFC", text)
@@ -237,12 +215,8 @@ def _prepare(text, language):
 
 
 def _compile(language, tones, separator, dictionary):
-    from . import _Options
-
     if language == "ascii":
-        return _Options(
-            0, "?", None, _native._compile(dictionary.items()) if dictionary else None, False
-        )
+        return _Options(0, "?", None, _compile_dictionary(dictionary), False)
     if language == "zh":
         entries = {}
         for phrase, readings in _PHRASES.items():
@@ -255,13 +229,10 @@ def _compile(language, tones, separator, dictionary):
         entries = _RUSSIAN.copy()
     else:
         entries = {}
-    if dictionary:
-        for key, value in dictionary.items():
-            if not isinstance(key, str) or not isinstance(value, str):
-                raise TypeError("dictionary keys and values must be strings")
-            entries[_prepare(key, language)] = value
-    # Match the native Policy enum. A dictionary takes precedence over single syllables.
-    capsule = _native._compile(entries.items()) if entries else None
+    capsule = _compile_dictionary(
+        dictionary, prepare=lambda key: _prepare(key, language), entries=entries
+    )
+    # Match the native Policy enum.
     policy = {"ko": 6, "zh": 8 if tones else 7}.get(language, 5)
     return _Options(policy, separator, None, capsule, False)
 
@@ -282,62 +253,36 @@ def _profile(language, tones, separator, dictionary):
         raise TypeError("separator must be a str")
     if language in ("ko", "ascii") and separator:
         raise ValueError("this language does not use a separator")
-    if dictionary is not None and not isinstance(dictionary, Mapping):
-        raise TypeError("dictionary must be a mapping")
-    if dictionary or len(separator) > 8:
+    if dictionary is not None or len(separator) > 8:
         return _compile(language, tones, separator, dictionary)
     return _default_profile(language, tones, separator)
 
 
 def romanize(
     txt: str,
-    language: str,
+    language: _Language,
     *,
     tones: bool = False,
     separator: str | None = None,
     dictionary: Mapping[str, str] | None = None,
 ) -> str:
     """Apply a language profile, retaining unrelated characters."""
-    from . import _convert
-
     options = _profile(language, tones, separator, dictionary)
     return _convert(_prepare(txt, language), options)
 
 
-def pinyin(
-    txt: str,
-    *,
-    tones: bool = False,
-    separator: str = " ",
-    dictionary: Mapping[str, str] | None = None,
-) -> str:
-    return romanize(txt, "zh", tones=tones, separator=separator, dictionary=dictionary)
-
-
-def kana_to_romaji(txt: str) -> str:
-    return romanize(txt, "ja")
-
-
-def hangul_to_roman(txt: str) -> str:
-    return romanize(txt, "ko")
-
-
-def greek_letter_names(txt: str, *, separator: str = " ") -> str:
-    return romanize(txt, "el", separator=separator)
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
-class TextProcessor(Cleaning):
+class TextProcessor(_Cleaning, _Processor):
     """Validate a cleaning and romanization pipeline once, then reuse it."""
 
-    language: str | None = None
+    language: _Language | None = None
     tones: bool = False
     separator: str | None = None
     dictionary: InitVar[Mapping[str, str] | None] = None
-    _options: object = field(init=False, repr=False, default=None)
+    _options: _Options | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self, dictionary):
-        Cleaning.__post_init__(self)
+        _Cleaning.__post_init__(self)
         if self.language is None:
             if self.tones or self.separator is not None or dictionary is not None:
                 raise ValueError("set language to use tones, separator or dictionary")
@@ -347,23 +292,13 @@ class TextProcessor(Cleaning):
             )
 
     def _prepare(self, txt):
-        return _prepare(Cleaning.__call__(self, txt), self.language)
+        return _prepare(_Cleaning.__call__(self, txt), self.language)
 
     def __call__(self, txt: str) -> str:
-        from . import _convert
-
         text = self._prepare(txt)
         return text if self._options is None else _convert(text, self._options)
 
-    def iter(self, texts: Iterable[str]) -> Iterator[str]:
-        from . import _check_texts
-
-        _check_texts(texts)
-        return map(self, texts)
-
     def batch(self, texts: Iterable[str], *, workers: int = 1) -> list[str]:
-        from . import _batch, _check_texts, _check_workers
-
         _check_texts(texts)
         _check_workers(workers)
         if self._options is not None:
@@ -374,12 +309,3 @@ class TextProcessor(Cleaning):
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             return list(pool.map(self, texts))
-
-    def batches(
-        self, texts: Iterable[str], batch_size: int = 4096, *, workers: int = 1
-    ) -> Iterator[list[str]]:
-        from . import _check_texts, _check_workers
-
-        _check_texts(texts)
-        _check_workers(workers)
-        return (self.batch(chunk, workers=workers) for chunk in batched(texts, batch_size))
